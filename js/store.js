@@ -8,7 +8,7 @@ import {
   disableNetwork, enableNetwork, waitForPendingWrites, terminate, clearIndexedDbPersistence
 } from './vendor/firebase.js';
 import { firebaseConfig } from './firebase-config.js';
-import { itemId } from './logic.js';
+import { itemId, changed } from './logic.js';
 
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
@@ -118,12 +118,20 @@ export const bought = ({ id }) => save(updateDoc(ref(id), { needed: false }));
 
 export const remove = ({ id }) => save(deleteDoc(ref(id)));
 
-// Undo: the item exactly as it was.
+// Undo of a deletion: the item exactly as it was.
 export const restore = (item) => save(setDoc(ref(item.id), fields(item)));
+
+// Undo of a tick, or of "back on the list": just that, not a note written by the other person meanwhile.
+export const putBack = ({ id, name, needed, since }) =>
+  save(setDoc(ref(id), { name, needed, since }, { merge: true }));
 
 export function edit(item, { name, note, dept }) {
   const id = itemId(name);
-  if (id === item.id) return save(updateDoc(ref(id), { name, note, dept }));
+  if (id === item.id) {
+    const change = changed(item, { name, note, dept });
+    if (Object.keys(change).length) save(updateDoc(ref(id), change));
+    return;
+  }
   // A new name is a new id, so a new document in place of the old one.
   const batch = writeBatch(db);
   batch.delete(ref(item.id));

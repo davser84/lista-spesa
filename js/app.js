@@ -298,12 +298,12 @@ function List({ user }) {
     const before = held[item.id];
     if (before) {
       setToast(null);
-      return store.restore(before);
+      return store.putBack(before);
     }
     setHeld((h) => ({ ...h, [item.id]: item }));
     setTimeout(() => setHeld(({ [item.id]: moved, ...rest }) => rest), 450);
     if (item.needed) store.bought(item); else store.need(item);
-    say(`${item.needed ? 'Comprato' : 'Di nuovo in lista'}: ${item.name}`, () => store.restore(item));
+    say(`${item.needed ? 'Comprato' : 'Di nuovo in lista'}: ${item.name}`, () => store.putBack(item));
   }
 
   // From the text field: `known` is the item tapped, or null for the text as it is.
@@ -315,7 +315,7 @@ function List({ user }) {
     if (item.needed) return say(`Già in lista: ${item.name}`);
     store.need(item);
     say(`${item.isNew ? `Aggiunto in ${DEPTS[guessDept(item.name)].name}` : 'Di nuovo in lista'}: ${item.name}`,
-      () => (item.isNew ? store.remove(item) : store.restore(item)));
+      () => (item.isNew ? store.remove(item) : store.putBack(item)));
   }
 
   function remove(item) {

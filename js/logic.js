@@ -20,6 +20,11 @@ export function itemId(name) {
     .replace(/^-|-$/g, '');
 }
 
+// Of these fields, the ones that differ from the item: only those are saved after an edit, so that
+// what the other person has changed in the meantime stays.
+export const changed = (item, fields) =>
+  Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== item[key]));
+
 export const byName = (a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base', numeric: true });
 
 // The two parts of the list: to buy (latest added first) and already bought (by name).

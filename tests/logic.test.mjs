@@ -1,7 +1,7 @@
 // Run with: node --test tests/*.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanName, itemId, sections, search, parseLines } from '../js/logic.js';
+import { cleanName, itemId, changed, sections, search, parseLines } from '../js/logic.js';
 
 const item = (name, needed = false, since = 0) => ({ id: itemId(name), name, note: '', needed, since });
 const names = (list) => list.map((i) => i.name);
@@ -26,6 +26,13 @@ test('an id is always a valid document name', () => {
   assert.equal(itemId('..'), '');
   assert.equal(itemId('__x__'), 'x');
   assert.equal(itemId('olio/aceto'), 'olio-aceto');
+});
+
+test('an edit saves only what has changed', () => {
+  const milk = { ...item('Latte', true), note: '2 litri', dept: '' };
+  assert.deepEqual(changed(milk, { name: 'Latte', note: '3 litri', dept: '' }), { note: '3 litri' });
+  assert.deepEqual(changed(milk, { name: 'LATTE', note: '', dept: 'altro' }), { name: 'LATTE', note: '', dept: 'altro' });
+  assert.deepEqual(changed(milk, { name: 'Latte', note: '2 litri', dept: '' }), {});
 });
 
 test('to buy: latest first; bought: by name', () => {
