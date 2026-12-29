@@ -20,6 +20,20 @@ export function itemId(name) {
     .replace(/^-|-$/g, '');
 }
 
+// Every shop has its own list, and an item is in one of them. The first shop is the main one: it also has the
+// items that nobody has put elsewhere. Without shops there is one list, and the answer is undefined.
+export const shopOf = (item, shops) => shops.find((s) => s.id === item.shop) ?? shops[0];
+
+// The name as it is written (dm stays dm). The id is for good: a shop can change its name and keep its items.
+export function newShop(text, shops) {
+  const name = shopName(text);
+  let id = itemId(name);
+  if (!id || shops.some((s) => itemId(s.name) === id)) return null;
+  while (shops.some((s) => s.id === id)) id += '-2';
+  return { id, name };
+}
+export const shopName = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
 // Of these fields, the ones that differ from the item: only those are saved after an edit, so that
 // what the other person has changed in the meantime stays.
 export const changed = (item, fields) =>

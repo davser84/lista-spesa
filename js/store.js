@@ -18,9 +18,11 @@ let onFailedWrite;
 
 const ref = (id) => doc(db, 'items', id);
 
-// The order of the departments travels with the items, in a document of its own. No item can have this
-// id: theirs are made of letters, digits and hyphens.
-const ORDER = '_order';
+// The shops and the order of the departments travel with the items, in a document of their own:
+// { shops: { dm: { name, at, depts, gone } }, depts }. `at` is when a shop was added: the first one is the main
+// shop. The `depts` outside are for the shops where nobody has arranged them yet. No item can have this id:
+// theirs are made of letters, digits and hyphens.
+const SETUP = '_order';
 
 // `onUser` gets the signed-in user, or null, now and whenever it changes.
 export function start(onUser) {
@@ -85,15 +87,17 @@ export async function leave() {
 }
 
 // Calls `onList` with the whole list now and at every change, on this phone or on the other one.
-// order: the departments as somebody arranged them, if anybody has;
+// shops: none, if there is one list for everything; order: the departments as somebody arranged them, if anybody has;
 // fresh: false while this is the copy saved on the phone; pending: some changes are still to be sent.
 // `onError`: the list cannot be read; `onRefused`: one change was refused and has been taken back.
 export function watchList(onList, onError, onRefused) {
   onFailedWrite = onRefused;
   return onSnapshot(collection(db, 'items'), { includeMetadataChanges: true }, (snap) => {
+    const setup = snap.docs.find((d) => d.id === SETUP)?.data() ?? {};
     onList({
-      items: snap.docs.filter((d) => d.id !== ORDER).map((d) => ({ note: '', since: 0, dept: '', ...d.data(), id: d.id })),
-      order: snap.docs.find((d) => d.id === ORDER)?.data().depts,
+      items: snap.docs.filter((d) => d.id !== SETUP).map((d) => ({ note: '', since: 0, dept: '', shop: '', ...d.data(), id: d.id })),
+      shops: Object.entries(setup.shops ?? {}).filter(([, s]) => !s.gone).map(([id, s]) => ({ id, ...s })).sort((a, b) => a.at - b.at),
+      order: setup.depts,
       fresh: !snap.metadata.fromCache,
       pending: snap.metadata.hasPendingWrites
     });
@@ -108,11 +112,12 @@ function save(write) {
   });
 }
 
-const fields = ({ name, note = '', needed, since = 0, dept = '' }) => ({ name, note, needed, since, dept });
+const fields = ({ name, note = '', needed, since = 0, dept = '', shop }) => ({ name, note, needed, since, dept, ...(shop && { shop }) });
 
-// Puts an item on the list, new or already known. If the other person has just deleted it, it is created again.
-export const need = ({ id, name }) =>
-  save(setDoc(ref(id), { name, needed: true, since: Date.now() }, { merge: true }));
+// Puts an item on the list. A new one goes to `shop`; one already known stays where it is, and if the other
+// person has just deleted it, it is created again.
+export const need = ({ id, name }, shop) =>
+  save(setDoc(ref(id), { name, needed: true, since: Date.now(), ...(shop && { shop }) }, { merge: true }));
 
 export const bought = ({ id }) => save(updateDoc(ref(id), { needed: false }));
 
@@ -125,28 +130,35 @@ export const restore = (item) => save(setDoc(ref(item.id), fields(item)));
 export const putBack = ({ id, name, needed, since }) =>
   save(setDoc(ref(id), { name, needed, since }, { merge: true }));
 
-export function edit(item, { name, note, dept }) {
+export function edit(item, { name, note, dept, shop }) {
   const id = itemId(name);
   if (id === item.id) {
-    const change = changed(item, { name, note, dept });
+    const change = changed(item, { name, note, dept, shop });
     if (Object.keys(change).length) save(updateDoc(ref(id), change));
     return;
   }
   // A new name is a new id, so a new document in place of the old one.
   const batch = writeBatch(db);
   batch.delete(ref(item.id));
-  batch.set(ref(id), fields({ ...item, name, note, dept }));
+  batch.set(ref(id), fields({ ...item, name, note, dept, shop }));
   save(batch.commit());
 }
 
-export const saveOrder = (depts) => save(setDoc(ref(ORDER), { depts }));
+// Only the given fields of that shop, so that two changes made at the same moment both stay. A deleted shop is
+// just marked: added again, it finds its items and its departments as they were.
+const saveShop = (id, fields) => save(setDoc(ref(SETUP), { shops: { [id]: fields } }, { merge: true }));
+export const addShop = ({ id, name }) => saveShop(id, { name, at: Date.now(), gone: false });
+export const renameShop = ({ id }, name) => saveShop(id, { name });
+export const removeShop = ({ id }) => saveShop(id, { gone: true });
+export const saveShopOrder = ({ id }, depts) => saveShop(id, { depts });
+export const saveOrder = (depts) => save(setDoc(ref(SETUP), { depts }, { merge: true }));
 
-// Many items at once: [{ id, name }].
+// Many items at once: [{ id, name, shop }], with a shop only for the new ones.
 export function addAll(list, needed) {
   const since = needed ? Date.now() : 0;
   for (let i = 0; i < list.length; i += 400) {
     const batch = writeBatch(db);
-    list.slice(i, i + 400).forEach(({ id, name }) => batch.set(ref(id), { name, needed, since }, { merge: true }));
+    list.slice(i, i + 400).forEach(({ id, name, shop }) => batch.set(ref(id), { name, needed, since, ...(shop && { shop }) }, { merge: true }));
     save(batch.commit());
   }
 }

@@ -1,7 +1,7 @@
 // Run with: node --test tests/*.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanName, itemId, changed, sections, search, parseLines } from '../js/logic.js';
+import { cleanName, itemId, changed, sections, search, parseLines, shopOf, newShop } from '../js/logic.js';
 
 const item = (name, needed = false, since = 0) => ({ id: itemId(name), name, note: '', needed, since });
 const names = (list) => list.map((i) => i.name);
@@ -65,4 +65,23 @@ test('a pasted list loses bullets, boxes and doubles', () => {
   const text = '- [ ] Latte\r\n- [x] pane\n• Mele\n☐ Uova\n\nlatte\n*  Caffè  ';
   assert.deepEqual(names(parseLines(text)), ['Latte', 'Pane', 'Mele', 'Uova', 'Caffè']);
   assert.equal(parseLines('Latte').length, 1);
+});
+
+const SHOPS = [{ id: 'lidl', name: 'Lidl' }, { id: 'dm', name: 'dm' }];
+
+test('an item is in its shop; without one, or in a shop that is gone, in the main one', () => {
+  assert.equal(shopOf({ shop: 'dm' }, SHOPS).name, 'dm');
+  assert.equal(shopOf({ shop: '' }, SHOPS).name, 'Lidl');
+  assert.equal(shopOf({}, SHOPS).name, 'Lidl');
+  assert.equal(shopOf({ shop: 'rewe' }, SHOPS).name, 'Lidl');
+  assert.equal(shopOf({ shop: 'dm' }, []), undefined);
+});
+
+test('a new shop keeps its name as written, and there cannot be two alike', () => {
+  assert.deepEqual(newShop('  Me.Ta. ', SHOPS), { id: 'me-ta', name: 'Me.Ta.' });
+  assert.deepEqual(newShop('dm', [SHOPS[0]]), { id: 'dm', name: 'dm' });
+  assert.equal(newShop('LIDL', SHOPS), null);
+  assert.equal(newShop(' . ', SHOPS), null);
+  // dm has another name now, so its id is taken but its name is free
+  assert.deepEqual(newShop('dm', [{ id: 'dm', name: 'Drogerie' }]), { id: 'dm-2', name: 'dm' });
 });

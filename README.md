@@ -41,6 +41,10 @@ L'app sceglie il reparto dal nome del prodotto, in italiano o in tedesco. Quello
 
 Le parole riconosciute sono in `js/departments.js`: per aggiungerne una basta scriverla nell'elenco del suo reparto.
 
+## I negozi
+
+Se comprate cose diverse in negozi diversi, scrivi i loro nomi in *Impostazioni > Negozi*, a cominciare da quello principale: ognuno avrà la sua lista e il suo ordine dei reparti. Le voci che c'erano già restano in quello principale; per spostarne una, tocca la sua matita. Una voce già conosciuta torna da sola nella lista del suo negozio, anche se la scrivi da un'altra. I nomi dei negozi stanno nel database, non in questo repo.
+
 ## Le emoji
 
 L'emoji accanto a ogni voce la sceglie l'app dal nome. Non viene salvata: nel database resta solo il nome. Se ne scrivi una tu nel nome, vale quella. L'elenco è in `js/emoji.js`; un prodotto che non c'è prende l'emoji del suo reparto.

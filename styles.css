@@ -72,6 +72,14 @@ h1 { font-size: 34px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.
 .offline { color: var(--ink); font-weight: 650; }
 .notice { margin-top: 6px; font-size: 15px; color: var(--muted); }
 
+/* One list per shop. They share the line, and scroll sideways only when they are too many for it. */
+.shops { display: flex; gap: 6px; margin: 10px -16px 0; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.shops::-webkit-scrollbar { display: none; }
+.shops button { flex: 1 0 auto; height: 44px; padding: 0 10px; border-radius: 10px; background: var(--belt); font-weight: 650; }
+.shops span { margin-left: 6px; font-weight: 400; color: var(--muted); }
+.shops [aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.shops [aria-pressed="true"] span { color: inherit; }
+
 .icon-button { flex: none; width: 48px; height: 48px; display: grid; place-items: center; color: var(--muted); }
 
 .field { position: sticky; top: env(safe-area-inset-top); z-index: 3; display: flex; padding: 6px 16px 8px; background: var(--paper); }
@@ -80,7 +88,7 @@ h1 { font-size: 34px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.
   font-size: 19px; background: var(--belt); border: 2px solid transparent; border-radius: 12px; outline: 0;
 }
 .field input:focus { border-color: var(--ink); }
-.field input::placeholder { color: var(--muted); opacity: 1; }
+input::placeholder { color: var(--muted); opacity: 1; }
 .field .icon-button { position: absolute; right: 18px; height: var(--field); }
 .field:has(.icon-button) input { padding-right: 52px; }
 
@@ -145,6 +153,8 @@ section { display: flex; flex-direction: column; gap: 10px; }
 .bought .tick { min-height: 50px; }
 .bought .name { font-size: 18px; font-weight: 400; }
 
+.elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 16px 8px 58px; color: var(--muted); }
+.elsewhere button { height: 44px; padding: 0 12px; border-radius: 10px; background: var(--belt); color: var(--ink); font-weight: 650; }
 .heading { padding: 22px 16px 6px; font-size: 17px; font-weight: 650; }
 .plus { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--lemon); color: var(--on-lemon); }
 .plus .icon { stroke-width: 2.6; }
@@ -164,10 +174,17 @@ section { display: flex; flex-direction: column; gap: 10px; }
 /* ---------- forms and other screens ---------- */
 
 .form { display: grid; gap: 14px; }
-.form label { display: grid; gap: 4px; font-weight: 600; }
-.form input, .form select { width: 100%; height: 50px; padding: 0 14px; font-size: 18px; font-weight: 400; background: var(--belt); border: 2px solid transparent; border-radius: 10px; outline: 0; }
-.form input:focus, .form select:focus { border-color: var(--ink); }
+.form label, .choice legend { display: grid; gap: 4px; font-weight: 600; }
+.form input, .form select, .shop-names input { width: 100%; height: 50px; padding: 0 14px; font-size: 18px; font-weight: 400; background: var(--belt); border: 2px solid transparent; border-radius: 10px; outline: 0; }
+.form input:focus, .form select:focus, .shop-names input:focus { border-color: var(--ink); }
 .form select { appearance: none; -webkit-appearance: none; background: var(--belt) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%237C9087' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.500 1.500 7 7l5.500-5.500'/%3E%3C/svg%3E") no-repeat right 14px center; }
+.choice { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; }
+.choice legend { padding: 0 0 4px; }
+.choice label { flex: 1 0 auto; position: relative; }
+.choice input { position: absolute; inset: 0; height: 100%; opacity: 0; }
+.choice span { display: grid; place-items: center; height: 46px; padding: 0 12px; border-radius: 10px; background: var(--belt); }
+.choice :checked + span { background: var(--ink); color: var(--paper); }
+.choice :focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 .primary, .secondary, .danger { min-height: 50px; padding: 8px 18px; border-radius: 10px; font-weight: 700; }
 .primary { background: var(--ink); color: var(--paper); }
 .primary:disabled { opacity: 0.6; }
@@ -189,6 +206,10 @@ section { display: flex; flex-direction: column; gap: 10px; }
 .sheet-title h2 { font-size: 22px; font-weight: 700; outline: 0; }
 h3 { font-size: 17px; font-weight: 700; }
 .hint { font-size: 15px; color: var(--muted); }
+
+.shop-names { display: grid; gap: 6px; margin-right: -12px; }
+.shop-names > :not(.error) { display: flex; align-items: center; }
+.shop-names form .icon-button { color: var(--ink); }
 
 .order { list-style: none; margin: 0 -16px; -webkit-user-select: none; user-select: none; }
 .order li { display: flex; align-items: center; justify-content: space-between; height: 42px; padding: 0 4px 0 16px; box-shadow: inset 0 1px 0 var(--line); }

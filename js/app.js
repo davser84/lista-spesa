@@ -1,6 +1,6 @@
 import { html, render, useState, useEffect, useLayoutEffect, useRef } from './vendor/preact-htm.js';
 import * as store from './store.js';
-import { cleanName, itemId, sections, search, parseLines } from './logic.js';
+import { cleanName, itemId, sections, search, parseLines, shopOf, shopName, newShop } from './logic.js';
 import { DEPTS, byDept, deptOf, guessDept, fullOrder } from './departments.js';
 import { emojiOf } from './emoji.js';
 
@@ -141,7 +141,7 @@ function Sheet({ title, onClose, children }) {
   </dialog>`;
 }
 
-function EditSheet({ item, items, order, onClose, onRemove }) {
+function EditSheet({ item, items, shops, order, onSave, onClose, onRemove }) {
   const [error, setError] = useState('');
 
   function submit(e) {
@@ -155,7 +155,9 @@ function EditSheet({ item, items, order, onClose, onRemove }) {
     const chosen = form.get('dept');
     // Left as it was, the department goes on following the name.
     const dept = chosen === deptOf(item) ? item.dept : chosen === guessDept(name) ? '' : chosen;
-    store.edit(item, { name, note: form.get('note').trim(), dept });
+    const to = form.get('shop');
+    const shop = !to || to === shopOf(item, shops).id ? item.shop : to;
+    onSave(item, { name, note: form.get('note').trim(), dept, shop });
     onClose();
   }
 
@@ -163,6 +165,10 @@ function EditSheet({ item, items, order, onClose, onRemove }) {
     <form class="form" onSubmit=${submit}>
       <label>Nome <input name="name" defaultValue=${item.name} maxlength="80" autocomplete="off" /></label>
       <label>Nota <input name="note" defaultValue=${item.note} maxlength="120" autocomplete="off" placeholder="Quantità, marca…" /></label>
+      ${shops.length > 1 && html`<fieldset class="choice">
+        <legend>Negozio</legend>
+        ${shops.map((s) => html`<label key=${s.id}><input type="radio" name="shop" value=${s.id} checked=${s === shopOf(item, shops)} /><span>${s.name}</span></label>`)}
+      </fieldset>`}
       <label>Reparto <select name="dept">
         ${order.map((d) => html`<option value=${d} selected=${d === deptOf(item)}>${DEPTS[d].name}</option>`)}
       </select></label>
@@ -173,8 +179,49 @@ function EditSheet({ item, items, order, onClose, onRemove }) {
   <//>`;
 }
 
+// One shop per line, with its name to be changed on the spot, and an empty line for a new one.
+function Shops({ shops, items }) {
+  const [error, setError] = useState('');
+
+  function add(e) {
+    e.preventDefault();
+    const text = new FormData(e.target).get('name');
+    const shop = newShop(text, shops);
+    setError(shop ? '' : itemId(text) ? `${shopName(text)} c’è già.` : 'Scrivi il nome del negozio.');
+    if (!shop) return;
+    store.addShop(shop);
+    e.target.reset();
+  }
+  function rename(e, shop) {
+    const name = shopName(e.target.value);
+    const twin = shops.find((s) => s !== shop && itemId(s.name) === itemId(name));
+    setError(twin ? `${twin.name} c’è già.` : '');
+    if (itemId(name) && !twin) store.renameShop(shop, name);
+    else e.target.value = shop.name;
+  }
+  function remove(shop) {
+    const rest = shops.filter((s) => s !== shop);
+    const count = items.filter((i) => shopOf(i, shops) === shop).length;
+    const then = count === 0 ? '' : rest.length === 0 ? ' Le voci restano, in una lista sola.'
+      : count === 1 ? ` La sua voce passa nella lista ${rest[0].name}.` : ` Le sue ${count} voci passano nella lista ${rest[0].name}.`;
+    if (confirm(`Eliminare ${shop.name}?${then}`)) store.removeShop(shop);
+  }
+
+  return html`<div class="shop-names">
+    ${shops.map((s) => html`<div key=${s.id}>
+      <input defaultValue=${s.name} aria-label=${`Nome di ${s.name}`} maxlength="24" autocomplete="off" enterkeyhint="done" onChange=${(e) => rename(e, s)} />
+      <button class="icon-button" aria-label=${`Elimina ${s.name}`} onClick=${() => remove(s)}>${icon(ICONS.bin, 20)}</button>
+    </div>`)}
+    <form onSubmit=${add}>
+      <input name="name" placeholder="Nuovo negozio" aria-label="Nuovo negozio" maxlength="24" autocomplete="off" enterkeyhint="done" />
+      <button class="icon-button" aria-label="Aggiungi il negozio">${icon(ICONS.plus)}</button>
+    </form>
+    ${error && html`<p class="error" role="alert">${error}</p>`}
+  </div>`;
+}
+
 // The departments in a column, to be dragged by their handle (or moved with the arrow keys).
-function DeptOrder({ order }) {
+function DeptOrder({ order, onOrder }) {
   const [moving, setMoving] = useState(null); // { dept, order }: how it would be if let go now
   const box = useRef();
   const shown = moving?.order ?? order;
@@ -198,13 +245,13 @@ function DeptOrder({ order }) {
     if (!moving?.dept) return;
     const changed = moving.order.join() !== order.join();
     setMoving(changed ? { order: moving.order } : null);
-    if (changed) store.saveOrder(moving.order);
+    if (changed) onOrder(moving.order);
   }
   function key(e, dept, i) {
     const to = i + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] ?? 0);
     if (to === i || to < 0 || to === order.length) return;
     e.preventDefault();
-    store.saveOrder(moved(dept, to));
+    onOrder(moved(dept, to));
   }
   return html`<ol ref=${box} class="order" onPointerMove=${drag} onPointerUp=${drop} onPointerCancel=${() => setMoving(null)}>
     ${shown.map((dept, i) => html`<li key=${dept} class=${dept === moving?.dept ? 'moving' : ''}>
@@ -277,37 +324,52 @@ function Row({ item, hint, onTap, onEdit, onRemove }) {
 }
 
 // Shown under the text field while typing: first what Enter does, then the similar items already saved.
-function Results({ items, text, onAdd, onEdit, onRemove }) {
+function Results({ items, shops, shop, text, onAdd, onEdit, onRemove }) {
   const { exact, similar } = search(items, text);
-  const row = (item) => html`<${Row} key=${item.id} item=${item} onTap=${onAdd} onEdit=${onEdit} onRemove=${onRemove}
-    hint=${item.needed ? 'Già in lista' : 'Già comprato, tocca per rimettere in lista'} />`;
+  function hint(item) {
+    const its = shopOf(item, shops);
+    if (its === shop) return item.needed ? 'Già in lista' : 'Già comprato, tocca per rimettere in lista';
+    return item.needed ? `Già nella lista ${its.name}` : `Già comprato, tocca per rimettere nella lista ${its.name}`;
+  }
+  const row = (item) => html`<${Row} key=${item.id} item=${item} hint=${hint(item)} onTap=${onAdd} onEdit=${onEdit} onRemove=${onRemove} />`;
+  const others = shops.filter((s) => s !== shop);
   return html`<main>
     <ul class="list" aria-label="Risultati">
       ${exact ? row(exact) : itemId(text) && html`<li class="row"><button class="tick" onClick=${() => onAdd(null)}>
         <span class="plus">${icon(ICONS.plus, 20)}</span>
         <span class="words">
           <span class="name">Aggiungi ${cleanName(text)}</span>
-          <span class="note">${DEPTS[guessDept(cleanName(text))].name}</span>
+          <span class="note">${others.length > 0 && `Lista ${shop.name}, `}${DEPTS[guessDept(cleanName(text))].name}</span>
         </span>
       </button></li>`}
     </ul>
+    ${!exact && others.length > 0 && html`<p class="elsewhere">Oppure a
+      ${others.map((s) => html`<button key=${s.id} type="button" onClick=${() => onAdd(null, s)}>${s.name}</button>`)}
+    </p>`}
     ${similar.length > 0 && html`<h2 class="heading">Simili, già salvati</h2>
       <ul class="list">${similar.map(row)}</ul>`}
   </main>`;
 }
 
-function Pasted({ list, onAdd, onCancel }) {
+function Pasted({ list, shop, onAdd, onCancel }) {
   return html`<main class="pasted">
     <h2>${list.length} voci copiate</h2>
     <p>${list.slice(0, 6).map((i) => i.name).join(', ')}${list.length > 6 ? '…' : ''}</p>
-    <button class="primary" onClick=${() => onAdd(true)}>Metti nella lista da comprare</button>
+    <button class="primary" onClick=${() => onAdd(true)}>${shop ? `Metti nella lista ${shop.name}` : 'Metti nella lista da comprare'}</button>
     <button class="secondary" onClick=${() => onAdd(false)}>Salva tra i già comprati</button>
     <button class="secondary" onClick=${onCancel}>Annulla</button>
   </main>`;
 }
 
+// The list open on this phone: the other one has its own.
+const lastShop = {
+  get() { try { return localStorage.getItem('shop'); } catch { return null; } },
+  set(id) { try { localStorage.setItem('shop', id); } catch { /* it will open on the main shop */ } }
+};
+
 function List({ user }) {
   const [list, setList] = useState(null);
+  const [shopId, setShopId] = useState(lastShop.get);
   const [problem, setProblem] = useState(null);
   const [text, setText] = useState('');
   const [pasted, setPasted] = useState(null);
@@ -351,11 +413,19 @@ function List({ user }) {
   }
   if (!list) return slow && html`<${Message} title="Spesa"><p>Carico la lista…</p><//>`;
 
-  const { items, fresh } = list;
-  const order = fullOrder(list.order);
-  const { toBuy, bought } = sections(items, held);
+  const { items, shops, fresh } = list;
+  const shop = shops.find((s) => s.id === shopId) ?? shops[0];
+  const order = fullOrder(shop?.depts ?? list.order);
+  const { toBuy, bought } = sections(items.filter((i) => shopOf(i, shops) === shop), held);
+  const total = sections(items, held).toBuy.length;
   const editing = items.find((i) => i.id === editingId);
   const edit = (item) => setEditingId(item.id);
+  const saveOrder = (depts) => (shop ? store.saveShopOrder(shop, depts) : store.saveOrder(depts));
+
+  function choose({ id }) {
+    lastShop.set(id);
+    setShopId(id);
+  }
 
   // `addedId`: the item just added from the text field, to be brought into view.
   function say(message, undo, addedId) {
@@ -378,16 +448,26 @@ function List({ user }) {
     say(`${item.needed ? 'Comprato' : 'Di nuovo in lista'}: ${item.name}`, () => store.putBack(item));
   }
 
-  // From the text field: `known` is the item tapped, or null for the text as it is.
-  function add(known) {
-    const item = known ?? search(items, text).exact ?? { id: itemId(text), name: cleanName(text), isNew: true };
+  // From the text field: `known` is the item tapped, or null for the text as it is. An item already known goes
+  // back to its own shop, whatever list is open; a new one goes to `to`.
+  function add(known, to = shop) {
+    const item = known ?? search(items, text).exact ?? { id: itemId(text), name: cleanName(text), shop: to?.id, isNew: true };
     if (!item.id) return;
     setText('');
     field.current.focus();
-    if (item.needed) return say(`Già in lista: ${item.name}`);
-    store.need(item);
-    say(`${item.isNew ? `Aggiunto in ${DEPTS[guessDept(item.name)].name}` : 'Di nuovo in lista'}: ${item.name}`,
+    const its = shopOf(item, shops);
+    const there = its !== shop && `nella lista ${its.name}`;
+    if (item.needed) return say(`Già ${there || 'in lista'}: ${item.name}`);
+    store.need(item, item.isNew && item.shop);
+    say(`${item.isNew ? `Aggiunto ${there || `in ${DEPTS[guessDept(item.name)].name}`}` : `Di nuovo ${there || 'in lista'}`}: ${item.name}`,
       () => (item.isNew ? store.remove(item) : store.putBack(item)), item.id);
+  }
+
+  function saveEdit(item, fields) {
+    store.edit(item, fields);
+    const now = { ...item, ...fields, id: itemId(fields.name) };
+    const to = shopOf(now, shops);
+    if (to !== shopOf(item, shops)) say(`Spostato nella lista ${to.name}: ${now.name}`, () => store.edit(now, { ...fields, shop: item.shop }));
   }
 
   function remove(item) {
@@ -406,7 +486,7 @@ function List({ user }) {
   function addPasted(needed) {
     const known = new Map(items.map((i) => [i.id, i]));
     const missing = pasted.filter(({ id }) => !(needed ? known.get(id)?.needed : known.has(id)));
-    store.addAll(missing.map((i) => known.get(i.id) ?? i), needed);
+    store.addAll(missing.map(({ id, name }) => (known.has(id) ? { id, name: known.get(id).name } : { id, name, shop: shop?.id })), needed);
     say(`Aggiunte: ${missing.length}. Già presenti: ${pasted.length - missing.length}.`);
     setPasted(null);
   }
@@ -427,15 +507,21 @@ function List({ user }) {
         <button class="icon-button" aria-label="Impostazioni" onClick=${() => setSettings(true)}>${icon(ICONS.settings)}</button>
       </div>
       <p class="status">
-        <span>${toBuy.length ? `${toBuy.length} da comprare` : 'Niente da comprare'}</span>
+        <span>${total ? `${total} da comprare` : 'Niente da comprare'}${total > 0 && shops.length > 1 && ' in tutto'}</span>
         <span class=${offline ? 'sync offline' : 'sync'} role="status">${status}</span>
       </p>
       ${offline && html`<p class="notice">Quello che cambi resta sul telefono e parte appena torna la rete.</p>`}
+      ${shops.length > 1 && html`<nav class="shops" aria-label="Negozi">
+        ${shops.map((s) => {
+          const count = items.filter((i) => i.needed && shopOf(i, shops) === s).length;
+          return html`<button key=${s.id} aria-pressed=${String(s === shop)} onClick=${() => choose(s)}>${s.name}${count > 0 && html`<span>${count}</span>`}</button>`;
+        })}
+      </nav>`}
     </header>
 
     <form class="field" onSubmit=${(e) => { e.preventDefault(); add(null); }}>
       <input ref=${field} type="text" value=${text} onInput=${(e) => { setText(e.target.value); setToast(null); }} onPaste=${paste}
-        placeholder="Cerca o aggiungi" aria-label="Cerca o aggiungi" maxlength="80"
+        placeholder=${shops.length > 1 ? `Cerca o aggiungi a ${shop.name}` : 'Cerca o aggiungi'} aria-label="Cerca o aggiungi" maxlength="80"
         autocomplete="off" autocapitalize="sentences" enterkeyhint="done" />
       ${text && html`<button type="button" class="icon-button" aria-label="Cancella il testo"
         onClick=${() => { setText(''); field.current.focus(); }}>${icon(ICONS.close, 20)}</button>`}
@@ -445,12 +531,13 @@ function List({ user }) {
       </div>`}
     </form>
 
-    ${pasted ? html`<${Pasted} list=${pasted} onAdd=${addPasted} onCancel=${() => setPasted(null)} />`
-      : itemId(text) ? html`<${Results} items=${items} text=${text} onAdd=${add} onEdit=${edit} onRemove=${remove} />`
+    ${pasted ? html`<${Pasted} list=${pasted} shop=${shop} onAdd=${addPasted} onCancel=${() => setPasted(null)} />`
+      : itemId(text) ? html`<${Results} items=${items} shops=${shops} shop=${shop} text=${text} onAdd=${add} onEdit=${edit} onRemove=${remove} />`
       : html`<main>
           ${items.length === 0 && html`<p class="empty">${fresh
             ? 'La lista è vuota. Scrivi qui sopra la prima cosa da comprare, oppure incolla una lista copiata da Note o Promemoria: una riga, una voce.'
             : 'Non riesco a raggiungere la lista. Controlla la connessione e, se è il primo avvio, che il database Firestore esista (README, passo 3).'}</p>`}
+          ${items.length > 0 && toBuy.length + bought.length === 0 && html`<p class="empty">La lista ${shop.name} è vuota. Scrivi qui sopra cosa comprare lì, oppure spostaci una voce: tocca la sua matita e scegli ${shop.name}.</p>`}
           <section aria-label="Da comprare">
             ${byDept(toBuy, order).map((group) => html`<div key=${group.dept}>
               <h2 class="dept">${DEPTS[group.dept].name}</h2>
@@ -466,13 +553,20 @@ function List({ user }) {
             </ul>`}
         </main>`}
 
-    ${editing && html`<${EditSheet} key=${editing.id} item=${editing} items=${items} order=${order} onClose=${() => setEditingId(null)} onRemove=${remove} />`}
+    ${editing && html`<${EditSheet} key=${editing.id} item=${editing} items=${items} shops=${shops} order=${order} onSave=${saveEdit} onClose=${() => setEditingId(null)} onRemove=${remove} />`}
     ${settings && html`<${Sheet} title="Impostazioni" onClose=${() => setSettings(false)}>
       <div>
-        <h3>Ordine dei reparti</h3>
-        <p class="hint">Trascinali nell’ordine in cui li incontrate al supermercato. Vale su tutti e due i telefoni.</p>
+        <h3>Negozi</h3>
+        <p class="hint">${shops.length === 0
+          ? 'Se comprate cose diverse in negozi diversi, scrivi qui i negozi: ognuno avrà la sua lista. Comincia da quello principale, che si tiene le voci di adesso.'
+          : 'Ognuno ha la sua lista. Per spostare una voce, tocca la sua matita.'}</p>
       </div>
-      <${DeptOrder} order=${order} />
+      <${Shops} shops=${shops} items=${items} />
+      <div>
+        <h3>Ordine dei reparti${shops.length > 1 && `: ${shop.name}`}</h3>
+        <p class="hint">Trascinali nell’ordine in cui li incontrate al supermercato. Vale su tutti e due i telefoni.${shops.length > 1 && ' Per un altro negozio, apri prima la sua lista.'}</p>
+      </div>
+      <${DeptOrder} key=${shop?.id} order=${order} onOrder=${saveOrder} />
       <div>
         <h3>Account</h3>
         <p class="hint">${user.email}</p>
