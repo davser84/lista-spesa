@@ -2,14 +2,17 @@ import { html, render, useState, useEffect, useLayoutEffect, useRef } from './ve
 import * as store from './store.js';
 import { cleanName, itemId, sections, search, parseLines } from './logic.js';
 import { DEPTS, byDept, deptOf, guessDept, fullOrder } from './departments.js';
+import { emojiOf } from './emoji.js';
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const icon = (d, size = 24) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"><path d=${d} /></svg>`;
 const ICONS = {
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
   edit: 'M4 20l1-4.5L16 4.5a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.500 19 4 20zM14.500 6l3.500 3.500',
   settings: 'M4 7h8.500M19.500 7H20M4 17h.5M11.500 17H20M16 3.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM8 13.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z',
-  drag: 'M5 9h14M5 15h14'
+  drag: 'M5 9h14M5 15h14',
+  bin: 'M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 11v5M14 11v5'
 };
 
 // True once `on` has lasted `ms`: shorter waits are not worth a message.
@@ -203,25 +206,42 @@ function DeptOrder({ order }) {
 
 // ---------- the list ----------
 
-// An empty circle is still to buy, a filled one is already bought.
-function Row({ item, hint, onTap, onEdit }) {
+// An empty circle is still to buy, a filled one is already bought. Swiped away to the left, the item is
+// deleted: on a touch screen the row is a strip that scrolls sideways, with a red part after it (styles.css).
+function Row({ item, hint, onTap, onEdit, onRemove }) {
+  const touched = useRef(false);
   const justAdded = item.needed && Date.now() - item.since < 3000;
-  return html`<li class=${'row' + (justAdded ? ' just-added' : '')}>
-    <button class="tick" role="checkbox" aria-checked=${String(!item.needed)} onClick=${() => onTap(item)}>
-      <svg class="circle" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" /><path d="M8.500 14.500l3.800 3.800 7.200-8" /></svg>
-      <span class="words">
-        <span class="name">${item.name}</span>
-        ${(hint || item.note) && html`<span class="note">${hint || item.note}</span>`}
-      </span>
-    </button>
-    <button class="icon-button edit" aria-label=${'Modifica ' + item.name} onClick=${() => onEdit(item)}>${icon(ICONS.edit, 20)}</button>
+  const emoji = emojiOf(item);
+
+  // The finger moves the row, and the browser takes it to one end or the other: at the far end the item
+  // goes. Only after a touch, because a page can also be scrolled by something else.
+  function slide(e) {
+    const row = e.currentTarget;
+    if (!touched.current || row.scrollLeft < row.scrollWidth - row.clientWidth - 3) return;
+    touched.current = false;
+    const closing = row.animate([{ height: `${row.offsetHeight}px` }, { height: 0 }], { duration: calm.matches ? 0 : 160, easing: 'ease-out', fill: 'forwards' });
+    closing.onfinish = () => onRemove(item);
+  }
+
+  return html`<li class=${'row' + (justAdded ? ' just-added' : '')} onPointerDown=${() => { touched.current = true; }} onScroll=${slide}>
+    <div class="item">
+      <button class="tick" role="checkbox" aria-checked=${String(!item.needed)} onClick=${() => onTap(item)}>
+        <svg class="circle" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" /><path d="M8.500 14.500l3.800 3.800 7.200-8" /></svg>
+        <span class="words">
+          <span class="name">${item.name}${emoji && html`<span class="emoji" aria-hidden="true">\u00A0${emoji}</span>`}</span>
+          ${(hint || item.note) && html`<span class="note">${hint || item.note}</span>`}
+        </span>
+      </button>
+      <button class="icon-button edit" aria-label=${'Modifica ' + item.name} onClick=${() => onEdit(item)}>${icon(ICONS.edit, 20)}</button>
+    </div>
+    <div class="away" aria-hidden="true">${icon(ICONS.bin, 22)} Elimina</div>
   </li>`;
 }
 
 // Shown under the text field while typing: first what Enter does, then the similar items already saved.
-function Results({ items, text, onAdd, onEdit }) {
+function Results({ items, text, onAdd, onEdit, onRemove }) {
   const { exact, similar } = search(items, text);
-  const row = (item) => html`<${Row} key=${item.id} item=${item} onTap=${onAdd} onEdit=${onEdit}
+  const row = (item) => html`<${Row} key=${item.id} item=${item} onTap=${onAdd} onEdit=${onEdit} onRemove=${onRemove}
     hint=${item.needed ? 'Già in lista' : 'Già comprato, tocca per rimettere in lista'} />`;
   return html`<main>
     <ul class="list" aria-label="Risultati">
@@ -374,7 +394,7 @@ function List({ user }) {
     </form>
 
     ${pasted ? html`<${Pasted} list=${pasted} onAdd=${addPasted} onCancel=${() => setPasted(null)} />`
-      : itemId(text) ? html`<${Results} items=${items} text=${text} onAdd=${add} onEdit=${edit} />`
+      : itemId(text) ? html`<${Results} items=${items} text=${text} onAdd=${add} onEdit=${edit} onRemove=${remove} />`
       : html`<main>
           ${items.length === 0 && html`<p class="empty">${fresh
             ? 'La lista è vuota. Scrivi qui sopra la prima cosa da comprare, oppure incolla una lista copiata da Note o Promemoria: una riga, una voce.'
@@ -383,14 +403,14 @@ function List({ user }) {
             ${byDept(toBuy, order).map((group) => html`<div key=${group.dept}>
               <h2 class="dept">${DEPTS[group.dept].name}</h2>
               <ul class="list">
-                ${group.items.map((i) => html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} />`)}
+                ${group.items.map((i) => html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} onRemove=${remove} />`)}
               </ul>
             </div>`)}
           </section>
           ${bought.length > 0 && html`
             <button ref=${bar} class="bar" onClick=${jump}><span>Già comprati</span><span>${bought.length}</span></button>
             <ul class="list bought" aria-label="Già comprati">
-              ${bought.map((i) => html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} />`)}
+              ${bought.map((i) => html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} onRemove=${remove} />`)}
             </ul>`}
         </main>`}
 

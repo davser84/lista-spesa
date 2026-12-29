@@ -4,7 +4,7 @@
 // Bump VERSION whenever any file of the app changes: the phones then download all the files again
 // into a new cache, in one go, and the open page reloads once (see index.html).
 const PREFIX = 'lista-spesa-v'; // other apps on the same address have their own caches: never touch those
-const VERSION = PREFIX + '0.2.2';
+const VERSION = PREFIX + '0.3.0';
 const FILES = [
   './',
   './styles.css',
@@ -12,6 +12,7 @@ const FILES = [
   './js/app.js',
   './js/logic.js',
   './js/departments.js',
+  './js/emoji.js',
   './js/store.js',
   './js/firebase-config.js',
   './js/vendor/firebase.js',

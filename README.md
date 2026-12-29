@@ -29,6 +29,8 @@ Per controllare che non basti un account qualsiasi, a app pubblicata crea un ter
 
 Apri l'indirizzo di GitHub Pages in Safari, poi *Condividi > Aggiungi alla schermata Home*. Apri Spesa dalla nuova icona ed entra con uno dei due account: l'accesso resta.
 
+Per eliminare una voce, falla scorrere tutta verso sinistra: per sei secondi *Annulla* la riporta indietro. La matita la modifica.
+
 ## Portare qui la lista di Note o Promemoria
 
 Copia la lista, una voce per riga, e incollala nel campo *Cerca o aggiungi*. L'app chiede se metterla da comprare o tra i già comprati, e salta quello che c'è già.
@@ -38,6 +40,10 @@ Copia la lista, una voce per riga, e incollala nel campo *Cerca o aggiungi*. L'a
 L'app sceglie il reparto dal nome del prodotto, in italiano o in tedesco. Quello che non riconosce finisce in *Altro*: con la matita gli si dà il reparto giusto, e resta quello. L'ordine dei reparti si cambia nelle impostazioni, trascinandoli, e vale su tutti e due i telefoni.
 
 Le parole riconosciute sono in `js/departments.js`: per aggiungerne una basta scriverla nell'elenco del suo reparto.
+
+## Le emoji
+
+L'emoji accanto a ogni voce la sceglie l'app dal nome. Non viene salvata: nel database resta solo il nome. Se ne scrivi una tu nel nome, vale quella. L'elenco è in `js/emoji.js`; un prodotto che non c'è prende l'emoji del suo reparto.
 
 ## Aggiornare l'app
 
