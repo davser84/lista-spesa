@@ -5,6 +5,17 @@ import { DEPTS, byDept, deptOf, guessDept, fullOrder } from './departments.js';
 import { emojiOf } from './emoji.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+// How much of the page the keyboard covers. iOS lays it over the page, so what is fixed to the bottom of the
+// screen would end up behind it: styles.css lifts it by this much.
+const view = window.visualViewport;
+function measureKeyboard() {
+  const covered = Math.max(window.innerHeight, document.documentElement.clientHeight) - view.height - view.offsetTop;
+  document.documentElement.style.setProperty('--keyboard', `${Math.max(0, Math.round(covered))}px`);
+}
+view.addEventListener('resize', measureKeyboard);
+view.addEventListener('scroll', measureKeyboard);
+
 const icon = (d, size = 24) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"><path d=${d} /></svg>`;
 const ICONS = {
   plus: 'M12 5v14M5 12h14',
@@ -206,24 +217,51 @@ function DeptOrder({ order }) {
 
 // ---------- the list ----------
 
-// An empty circle is still to buy, a filled one is already bought. Swiped away to the left, the item is
-// deleted: on a touch screen the row is a strip that scrolls sideways, with a red part after it (styles.css).
+// Swiped to the left, a row uncovers the button that deletes its item, as in the iPhone's own apps. On a touch
+// screen each row is a strip that scrolls sideways, and the browser brings it to rest either closed or on the
+// button (styles.css): a flick can do no more than uncover it. A finger lifted after two thirds of the way
+// deletes the item straight off.
+let openRow = null; // the last row that was slid open
+const isOpen = () => openRow?.scrollLeft > 20;
+const isFar = (row) => row.scrollLeft > (row.clientWidth * 2) / 3;
+const closeRow = () => openRow.scrollTo({ left: 0, behavior: 'smooth' });
+
+// Outside the button, a tap on an open row closes it and does not tick the item. Neither does a tap on another
+// row, meant to close this one.
+let onlyCloses = false;
+window.addEventListener('pointerdown', (e) => {
+  const elsewhere = isOpen() && !openRow.contains(e.target);
+  if (elsewhere) closeRow();
+  onlyCloses = elsewhere && Boolean(e.target.closest('.row'));
+}, true);
+window.addEventListener('click', (e) => {
+  const onIt = isOpen() && openRow.contains(e.target) && !e.target.closest('.delete');
+  if (onIt) closeRow();
+  if (onIt || onlyCloses) e.stopPropagation();
+  onlyCloses = false;
+}, true);
+
+// An empty circle is still to buy, a filled one is already bought.
 function Row({ item, hint, onTap, onEdit, onRemove }) {
-  const touched = useRef(false);
   const justAdded = item.needed && Date.now() - item.since < 3000;
   const emoji = emojiOf(item);
 
-  // The finger moves the row, and the browser takes it to one end or the other: at the far end the item
-  // goes. Only after a touch, because a page can also be scrolled by something else.
   function slide(e) {
     const row = e.currentTarget;
-    if (!touched.current || row.scrollLeft < row.scrollWidth - row.clientWidth - 3) return;
-    touched.current = false;
-    const closing = row.animate([{ height: `${row.offsetHeight}px` }, { height: 0 }], { duration: calm.matches ? 0 : 160, easing: 'ease-out', fill: 'forwards' });
-    closing.onfinish = () => onRemove(item);
+    if (row.scrollLeft > 20) openRow = row;
+    row.toggleAttribute('data-far', isFar(row));
+  }
+  function letGo(e) {
+    if (isFar(e.currentTarget)) remove(e.currentTarget);
+  }
+  function remove(row) {
+    const height = [`${row.offsetHeight}px`, 0];
+    row.setAttribute('data-gone', '');
+    row.animate({ height }, { duration: calm.matches ? 0 : 180, easing: 'ease-in-out', fill: 'forwards' })
+      .onfinish = () => onRemove(item);
   }
 
-  return html`<li class=${'row' + (justAdded ? ' just-added' : '')} onPointerDown=${() => { touched.current = true; }} onScroll=${slide}>
+  return html`<li class=${'row slides' + (justAdded ? ' just-added' : '')} data-id=${item.id} onScroll=${slide} onTouchEnd=${letGo}>
     <div class="item">
       <button class="tick" role="checkbox" aria-checked=${String(!item.needed)} onClick=${() => onTap(item)}>
         <svg class="circle" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" /><path d="M8.500 14.500l3.800 3.800 7.200-8" /></svg>
@@ -234,7 +272,7 @@ function Row({ item, hint, onTap, onEdit, onRemove }) {
       </button>
       <button class="icon-button edit" aria-label=${'Modifica ' + item.name} onClick=${() => onEdit(item)}>${icon(ICONS.edit, 20)}</button>
     </div>
-    <div class="away" aria-hidden="true">${icon(ICONS.bin, 22)} Elimina</div>
+    <button class="delete" aria-label=${'Elimina ' + item.name} onClick=${(e) => remove(e.currentTarget.parentNode)}>${icon(ICONS.bin, 20)}Elimina</button>
   </li>`;
 }
 
@@ -278,6 +316,8 @@ function List({ user }) {
   const [settings, setSettings] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef();
+  const toastBox = useRef();
+  const brought = useRef(); // the last message whose item has been brought into view
   const field = useRef();
   const bar = useRef();
 
@@ -287,6 +327,17 @@ function List({ user }) {
   const slow = useLasting(!list, 1000);
 
   useEffect(() => store.watchList(setList, setProblem, (e) => say(`Modifica non salvata (${e.code})`)), []);
+  // An item just added must be seen: neither under the message nor out of the screen.
+  useEffect(() => {
+    const row = toast?.addedId && brought.current !== toast && document.querySelector(`[aria-label="Da comprare"] [data-id="${toast.addedId}"]`);
+    if (!row) return;
+    brought.current = toast;
+    const { top, bottom } = row.getBoundingClientRect();
+    const above = field.current.form.getBoundingClientRect().bottom + 34; // 34: the name of the department
+    const below = toastBox.current.getBoundingClientRect().top - 8;
+    const by = bottom > below ? bottom - below : top < above ? top - above : 0;
+    if (by) window.scrollBy({ top: by, behavior: calm.matches ? 'auto' : 'smooth' });
+  }, [toast, list]);
   // The app works: from now on keep it on the phone, so that it opens without a network.
   useEffect(() => { if (list?.fresh) navigator.serviceWorker?.register('sw.js').catch(console.warn); }, [list?.fresh]);
 
@@ -306,9 +357,10 @@ function List({ user }) {
   const editing = items.find((i) => i.id === editingId);
   const edit = (item) => setEditingId(item.id);
 
-  function say(message, undo) {
+  // `addedId`: the item just added from the text field, to be brought into view.
+  function say(message, undo, addedId) {
     clearTimeout(toastTimer.current);
-    setToast({ message, undo });
+    setToast({ message, undo, addedId });
     toastTimer.current = setTimeout(setToast, undo ? 6000 : 3000, null);
   }
 
@@ -335,7 +387,7 @@ function List({ user }) {
     if (item.needed) return say(`Già in lista: ${item.name}`);
     store.need(item);
     say(`${item.isNew ? `Aggiunto in ${DEPTS[guessDept(item.name)].name}` : 'Di nuovo in lista'}: ${item.name}`,
-      () => (item.isNew ? store.remove(item) : store.putBack(item)));
+      () => (item.isNew ? store.remove(item) : store.putBack(item)), item.id);
   }
 
   function remove(item) {
@@ -387,7 +439,7 @@ function List({ user }) {
         autocomplete="off" autocapitalize="sentences" enterkeyhint="done" />
       ${text && html`<button type="button" class="icon-button" aria-label="Cancella il testo"
         onClick=${() => { setText(''); field.current.focus(); }}>${icon(ICONS.close, 20)}</button>`}
-      ${toast && html`<div class="toast" role="status" onMouseDown=${(e) => e.preventDefault()}>
+      ${toast && html`<div ref=${toastBox} class="toast" role="status" onMouseDown=${(e) => e.preventDefault()}>
         <span>${toast.message}</span>
         ${toast.undo && html`<button type="button" onClick=${() => { toast.undo(); setToast(null); }}>Annulla</button>`}
       </div>`}
