@@ -1,0 +1,19 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Le uniche due persone che possono vedere e modificare la lista.
+    // Al posto di UID_1 e UID_2 vanno gli UID dei due account (README, passo 3).
+    // Non basta aver fatto l'accesso: chiunque altro viene rifiutato, anche se riesce a registrarsi.
+    function isUs() {
+      return request.auth != null && request.auth.uid in ['UID_1', 'UID_2'];
+    }
+
+    match /items/{item} {
+      allow read, write: if isUs();
+    }
+
+    // Tutto quello che non è scritto qui sopra è vietato a tutti.
+  }
+}

@@ -1,0 +1,61 @@
+// Run with: node --test tests/*.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanName, itemId, sections, search, parseLines } from '../js/logic.js';
+
+const item = (name, needed = false, since = 0) => ({ id: itemId(name), name, note: '', needed, since });
+const names = (list) => list.map((i) => i.name);
+
+test('names are tidied up', () => {
+  assert.equal(cleanName('  latte di   soia '), 'Latte di soia');
+  assert.equal(cleanName('èclair'), 'Èclair');
+  assert.equal(cleanName('   '), '');
+  assert.equal(cleanName('a'.repeat(200)).length, 80);
+});
+
+test('the same thing written differently has the same id', () => {
+  for (const same of [['Caffè', "caffe'", 'CAFFÈ', ' caffé '], ['Weißbrot', 'weissbrot'], ['Käse', 'kase'], ['Latte 1,5%', 'latte 1.5 %']]) {
+    assert.equal(new Set(same.map(itemId)).size, 1, same.join(' / '));
+  }
+  assert.notEqual(itemId('Latte'), itemId('Latte di soia'));
+  assert.notEqual(itemId('Pesce'), itemId('Pesca'));
+});
+
+test('an id is always a valid document name', () => {
+  assert.equal(itemId('!!!'), '');
+  assert.equal(itemId('..'), '');
+  assert.equal(itemId('__x__'), 'x');
+  assert.equal(itemId('olio/aceto'), 'olio-aceto');
+});
+
+test('to buy: latest first; bought: by name', () => {
+  const list = [item('Zucchine'), item('Aceto'), item('Latte', true, 10), item('Pane', true, 20), item('Èclair')];
+  const { toBuy, bought } = sections(list);
+  assert.deepEqual(names(toBuy), ['Pane', 'Latte']);
+  assert.deepEqual(names(bought), ['Aceto', 'Èclair', 'Zucchine']);
+});
+
+test('a just-ticked item stays where it was while held', () => {
+  const { toBuy, bought } = sections([item('Latte', false, 10)], { latte: item('Latte', true, 10) });
+  assert.deepEqual(names(toBuy), ['Latte']);
+  assert.deepEqual(names(bought), []);
+});
+
+test('search finds the exact item and the similar ones', () => {
+  const list = [item('Latte'), item('Latte di soia', true), item('Cioccolato al latte'), item('Mela'), item('Uova'), item('Pane')];
+  assert.equal(search(list, 'LATTE').exact.name, 'Latte');
+  assert.deepEqual(names(search(list, 'latte').similar), ['Latte di soia', 'Cioccolato al latte']);
+  assert.equal(search(list, 'lat').exact, null);
+  assert.deepEqual(names(search(list, 'soia').similar), ['Latte di soia']);
+  assert.deepEqual(names(search(list, 'mele').similar), ['Mela']);
+  assert.deepEqual(names(search(list, 'uovo').similar), ['Uova']);
+  assert.deepEqual(names(search(list, 'latte 2 litri').similar), ['Latte']);
+  assert.deepEqual(search(list, 'burro'), { exact: null, similar: [] });
+  assert.deepEqual(search(list, ' '), { exact: null, similar: [] });
+});
+
+test('a pasted list loses bullets, boxes and doubles', () => {
+  const text = '- [ ] Latte\r\n- [x] pane\n• Mele\n☐ Uova\n\nlatte\n*  Caffè  ';
+  assert.deepEqual(names(parseLines(text)), ['Latte', 'Pane', 'Mele', 'Uova', 'Caffè']);
+  assert.equal(parseLines('Latte').length, 1);
+});

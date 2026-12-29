@@ -1,0 +1,144 @@
+// Sign-in and the shared list. The rest of the app talks to Firebase only through this file.
+import {
+  initializeApp,
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence,
+  onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  initializeFirestore, persistentLocalCache, persistentSingleTabManager, memoryLocalCache,
+  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch,
+  disableNetwork, enableNetwork, waitForPendingWrites, terminate, clearIndexedDbPersistence
+} from './vendor/firebase.js';
+import { firebaseConfig } from './firebase-config.js';
+import { itemId } from './logic.js';
+
+export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
+
+let auth;
+let db;
+let onFailedWrite;
+
+const ref = (id) => doc(db, 'items', id);
+
+// The order of the departments travels with the items, in a document of its own. No item can have this
+// id: theirs are made of letters, digits and hyphens.
+const ORDER = '_order';
+
+// `onUser` gets the signed-in user, or null, now and whenever it changes.
+export function start(onUser) {
+  const app = initializeApp(firebaseConfig);
+  openWithSavedSignIn(() => {
+    auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+    return auth.authStateReady();
+  });
+  // Opened from the Home Screen, the app keeps a copy of the list on the phone: it opens without a
+  // network, and changes made then are sent later. A plain browser tab leaves no copy behind.
+  const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  db = initializeFirestore(app, {
+    localCache: installed
+      ? persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: true }) })
+      : memoryLocalCache()
+  });
+  onAuthStateChanged(auth, onUser);
+  reconnectWhenBack();
+}
+
+// The list must appear at once, also where the signal is weak. At start-up Firebase checks the saved
+// sign-in online first, and with a network that does not answer it waits up to 30 seconds. So until the
+// saved sign-in has been read, those calls get "no network": Firebase then keeps the sign-in it has, and
+// renews it right after, as it does for an app opened offline.
+function openWithSavedSignIn(signIn) {
+  const realFetch = window.fetch;
+  window.fetch = (url, ...rest) =>
+    /^https:\/\/(identitytoolkit|securetoken)\.googleapis\.com\//.test(url)
+      ? Promise.reject(new TypeError('Start-up: using the saved sign-in'))
+      : realFetch(url, ...rest);
+  signIn().finally(() => { window.fetch = realFetch; });
+}
+
+// iOS drops the connection of an app in the background without telling it. A new connection as soon as
+// the app is back on the screen brings in the other person's changes at once.
+function reconnectWhenBack() {
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+    } else if (Date.now() - hiddenAt > 3000) {
+      disableNetwork(db);
+      enableNetwork(db);
+    }
+  });
+}
+
+export const signIn = (email, password) => signInWithEmailAndPassword(auth, email, password);
+
+// Signs out and removes the list from this phone. Answers false, and does nothing, if some changes
+// have not reached the server yet: they would be lost.
+export async function leave() {
+  const sent = await Promise.race([
+    waitForPendingWrites(db).then(() => true),
+    new Promise((resolve) => setTimeout(resolve, 4000, false))
+  ]);
+  if (!sent) return false;
+  await signOut(auth);
+  await terminate(db);
+  await clearIndexedDbPersistence(db);
+  return true;
+}
+
+// Calls `onList` with the whole list now and at every change, on this phone or on the other one.
+// order: the departments as somebody arranged them, if anybody has;
+// fresh: false while this is the copy saved on the phone; pending: some changes are still to be sent.
+// `onError`: the list cannot be read; `onRefused`: one change was refused and has been taken back.
+export function watchList(onList, onError, onRefused) {
+  onFailedWrite = onRefused;
+  return onSnapshot(collection(db, 'items'), { includeMetadataChanges: true }, (snap) => {
+    onList({
+      items: snap.docs.filter((d) => d.id !== ORDER).map((d) => ({ note: '', since: 0, dept: '', ...d.data(), id: d.id })),
+      order: snap.docs.find((d) => d.id === ORDER)?.data().depts,
+      fresh: !snap.metadata.fromCache,
+      pending: snap.metadata.hasPendingWrites
+    });
+  }, onError);
+}
+
+// Changes show at once on this phone, so nobody waits for them: offline they would never "finish".
+function save(write) {
+  write.catch((e) => {
+    // The other person deleted the item in the meantime: nothing left to change.
+    if (e.code !== 'not-found') onFailedWrite(e);
+  });
+}
+
+const fields = ({ name, note = '', needed, since = 0, dept = '' }) => ({ name, note, needed, since, dept });
+
+// Puts an item on the list, new or already known. If the other person has just deleted it, it is created again.
+export const need = ({ id, name }) =>
+  save(setDoc(ref(id), { name, needed: true, since: Date.now() }, { merge: true }));
+
+export const bought = ({ id }) => save(updateDoc(ref(id), { needed: false }));
+
+export const remove = ({ id }) => save(deleteDoc(ref(id)));
+
+// Undo: the item exactly as it was.
+export const restore = (item) => save(setDoc(ref(item.id), fields(item)));
+
+export function edit(item, { name, note, dept }) {
+  const id = itemId(name);
+  if (id === item.id) return save(updateDoc(ref(id), { name, note, dept }));
+  // A new name is a new id, so a new document in place of the old one.
+  const batch = writeBatch(db);
+  batch.delete(ref(item.id));
+  batch.set(ref(id), fields({ ...item, name, note, dept }));
+  save(batch.commit());
+}
+
+export const saveOrder = (depts) => save(setDoc(ref(ORDER), { depts }));
+
+// Many items at once: [{ id, name }].
+export function addAll(list, needed) {
+  const since = needed ? Date.now() : 0;
+  for (let i = 0; i < list.length; i += 400) {
+    const batch = writeBatch(db);
+    list.slice(i, i + 400).forEach(({ id, name }) => batch.set(ref(id), { name, needed, since }, { merge: true }));
+    save(batch.commit());
+  }
+}

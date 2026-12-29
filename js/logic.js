@@ -1,0 +1,68 @@
+// Pure functions: no page, no network. Tested in tests/logic.test.mjs.
+
+const MAX_NAME = 80;
+
+// "  latte di   soia " -> "Latte di soia"
+export function cleanName(text) {
+  const t = String(text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim();
+  return t.charAt(0).toLocaleUpperCase('it') + t.slice(1);
+}
+
+// The id of an item is its name without capitals, accents and punctuation, and it is also the id
+// of its document in the database. So "Caffè", "caffe'" and "CAFFÈ" are one and the same item:
+// a double cannot exist, not even if both phones add it at the same moment.
+export function itemId(name) {
+  return cleanName(name)
+    .toLocaleLowerCase('it')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export const byName = (a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base', numeric: true });
+
+// The two parts of the list: to buy (latest added first) and already bought (by name).
+// `held` keeps a just-ticked item where it was for a moment: { id: the item before the tick }.
+export function sections(items, held = {}) {
+  const inList = (i) => (held[i.id] ?? i).needed;
+  return {
+    toBuy: items.filter(inList).sort((a, b) => b.since - a.since || byName(a, b)),
+    bought: items.filter((i) => !inList(i)).sort(byName)
+  };
+}
+
+// "mele" and "mela", "uova" and "uovo": the same word but for its last vowels.
+const stem = (word) => (word.length > 3 ? word.replace(/[aeiou]+$/, '') : word);
+
+function closeness(id, typed) {
+  if (id.startsWith(typed)) return 1;
+  const words = id.split('-');
+  const found = typed.split('-').every((t) => words.some((w) => w.startsWith(t) || stem(w) === stem(t)));
+  if (found) return 2;
+  return typed.startsWith(id + '-') ? 3 : 0; // "latte 2 litri" -> Latte
+}
+
+// While typing: the item with exactly this name, if there is one, and the similar ones.
+export function search(items, text) {
+  const typed = itemId(text);
+  if (!typed) return { exact: null, similar: [] };
+  const exact = items.find((i) => i.id === typed) ?? null;
+  const similar = items
+    .map((item) => ({ item, rank: closeness(item.id, typed) }))
+    .filter((x) => x.rank > 0 && x.item !== exact)
+    .sort((a, b) => a.rank - b.rank || byName(a.item, b.item))
+    .map((x) => x.item);
+  return { exact, similar };
+}
+
+// A list copied from Notes or Reminders, one item per line, without bullets, boxes and doubles.
+export function parseLines(text) {
+  const found = new Map();
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const name = cleanName(line.replace(/^[\s\-–—*•◦‣☐☑☒✓✔○●◯]*(\[[ xX]?\])?\s*/u, ''));
+    const id = itemId(name);
+    if (id && !found.has(id)) found.set(id, { id, name });
+  }
+  return [...found.values()];
+}
