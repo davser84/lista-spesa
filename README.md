@@ -43,6 +43,8 @@ Le parole riconosciute sono in `js/departments.js`: per aggiungerne una basta sc
 
 Dopo ogni modifica ai file, `js/firebase-config.js` compreso, aumenta `VERSION` in `sw.js`. I telefoni prendono la nuova versione alla prima apertura con la rete (a volte l'app va chiusa e riaperta).
 
+L'icona fa eccezione: iOS non la cambia a un'app già installata. Quando l'app segna *Sincronizzata*, toglila dalla schermata Home, riaggiungila da Safari ed entra di nuovo. Il disegno è in `icons/icon.svg`; se lo cambi, aumenta anche il numero dopo `?v=` in `index.html` e `manifest.webmanifest`.
+
 ## Se serve
 
 - **Telefono perso:** in *Authentication > Users* disattiva l'account o reimpostane la password. L'accesso di quel telefono cade entro un'ora.
