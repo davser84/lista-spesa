@@ -34,6 +34,18 @@ export function newShop(text, shops) {
 }
 export const shopName = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
+// Whose request an item is: whoever puts it on the list. But ticked less than an hour before, it was ticked by
+// mistake, and it stays with whoever it was with (nobody, if it is older than these initials).
+const MISTAKE = 60 * 60 * 1000;
+export const askedBy = (item, me, now) => (now - (item.boughtAt ?? 0) < MISTAKE ? item.by : me);
+
+// The people by their account, with the initial and the colour: the first to give a name has the first one.
+export function whoIsWho(saved) {
+  const people = Object.entries(saved).sort(([, a], [, b]) => a.at - b.at);
+  return Object.fromEntries(people.map(([uid, { name }], i) =>
+    [uid, { name, initial: [...name][0].toLocaleUpperCase('it'), tone: i % 2 ? 'second' : 'first' }]));
+}
+
 // Of these fields, the ones that differ from the item: only those are saved after an edit, so that
 // what the other person has changed in the meantime stays.
 export const changed = (item, fields) =>

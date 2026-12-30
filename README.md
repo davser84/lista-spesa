@@ -41,6 +41,12 @@ L'app sceglie il reparto dal nome del prodotto, in italiano o in tedesco. Quello
 
 Le parole riconosciute sono in `js/departments.js`: per aggiungerne una basta scriverla nell'elenco del suo reparto.
 
+## Chi scrive e chi compra
+
+A destra di ogni voce c'è l'iniziale di chi l'ha messa in lista; il pallino spuntato ha il colore di chi l'ha comprata. La matita lo dice a parole. Se una voce già comprata torna in lista, conta chi ce la rimette; se però era stata spuntata da meno di un'ora, l'app lo prende per un tocco sbagliato e l'iniziale non cambia.
+
+Alla prima apertura l'app chiede a ciascuno il suo nome, che si cambia poi nelle impostazioni. Il primo che lo scrive prende l'arancione. I nomi stanno nel database, non in questo repo. Le voci salvate prima della versione 0.5.0 restano senza iniziale finché qualcuno non le tocca.
+
 ## I negozi
 
 Se comprate cose diverse in negozi diversi, scrivi i loro nomi in *Impostazioni > Negozi*, a cominciare da quello principale: ognuno avrà la sua lista e il suo ordine dei reparti. Le voci che c'erano già restano in quello principale; per spostarne una, tocca la sua matita. Una voce già conosciuta torna da sola nella lista del suo negozio, anche se la scrivi da un'altra. I nomi dei negozi stanno nel database, non in questo repo.

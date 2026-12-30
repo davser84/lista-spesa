@@ -8,7 +8,7 @@ import {
   disableNetwork, enableNetwork, waitForPendingWrites, terminate, clearIndexedDbPersistence
 } from './vendor/firebase.js';
 import { firebaseConfig } from './firebase-config.js';
-import { itemId, changed } from './logic.js';
+import { itemId, changed, askedBy } from './logic.js';
 
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
@@ -18,10 +18,10 @@ let onFailedWrite;
 
 const ref = (id) => doc(db, 'items', id);
 
-// The shops and the order of the departments travel with the items, in a document of their own:
-// { shops: { dm: { name, at, depts, gone } }, depts }. `at` is when a shop was added: the first one is the main
-// shop. The `depts` outside are for the shops where nobody has arranged them yet. No item can have this id:
-// theirs are made of letters, digits and hyphens.
+// The shops, the order of the departments and the names of the people travel with the items, in a document of
+// their own: { shops: { dm: { name, at, depts, gone } }, depts, people: { uid: { name, at } } }. `at` is when it was
+// added: the first shop is the main one. The `depts` outside are for the shops where nobody has arranged them yet.
+// No item can have this id: theirs are made of letters, digits and hyphens.
 const SETUP = '_order';
 
 // `onUser` gets the signed-in user, or null, now and whenever it changes.
@@ -92,6 +92,7 @@ export async function leave() {
 
 // Calls `onList` with the whole list now and at every change, on this phone or on the other one.
 // shops: none, if there is one list for everything; order: the departments as somebody arranged them, if anybody has;
+// people: the names by account, of those who have given one;
 // fresh: false while this is the copy saved on the phone; pending: some changes are still to be sent.
 // `onError`: the list cannot be read; `onRefused`: one change was refused and has been taken back.
 export function watchList(onList, onError, onRefused) {
@@ -99,9 +100,10 @@ export function watchList(onList, onError, onRefused) {
   return onSnapshot(collection(db, 'items'), { includeMetadataChanges: true }, (snap) => {
     const setup = snap.docs.find((d) => d.id === SETUP)?.data() ?? {};
     onList({
-      items: snap.docs.filter((d) => d.id !== SETUP).map((d) => ({ note: '', since: 0, dept: '', shop: '', ...d.data(), id: d.id })),
+      items: snap.docs.filter((d) => d.id !== SETUP).map((d) => ({ note: '', since: 0, dept: '', shop: '', by: '', boughtBy: '', boughtAt: 0, ...d.data(), id: d.id })),
       shops: Object.entries(setup.shops ?? {}).filter(([, s]) => !s.gone).map(([id, s]) => ({ id, ...s })).sort((a, b) => a.at - b.at),
       order: setup.depts,
+      people: setup.people ?? {},
       fresh: !snap.metadata.fromCache,
       pending: snap.metadata.hasPendingWrites
     });
@@ -116,14 +118,21 @@ function save(write) {
   });
 }
 
-const fields = ({ name, note = '', needed, since = 0, dept = '', shop }) => ({ name, note, needed, since, dept, ...(shop && { shop }) });
+// by: the account of who put it on the list, at `since`; boughtBy: of who ticked it, at `boughtAt`.
+const fields = ({ name, note = '', needed, since = 0, dept = '', shop, by = '', boughtBy = '', boughtAt = 0 }) =>
+  ({ name, note, needed, since, dept, by, boughtBy, boughtAt, ...(shop && { shop }) });
 
-// Puts an item on the list. A new one goes to `shop`; one already known stays where it is, and if the other
-// person has just deleted it, it is created again.
-export const need = ({ id, name }, shop) =>
-  save(setDoc(ref(id), { name, needed: true, since: Date.now(), ...(shop && { shop }) }, { merge: true }));
+const me = () => auth.currentUser.uid;
 
-export const bought = ({ id }) => save(updateDoc(ref(id), { needed: false }));
+// What changes in an item put on the list now. A new one goes to its shop, one already known stays where it is.
+function onTheList({ name, shop, isNew, ...item }, now = Date.now()) {
+  return { name, needed: true, since: now, by: askedBy(item, me(), now), ...(isNew && shop && { shop }) };
+}
+
+// Puts an item on the list. If the other person has just deleted it, it is created again.
+export const need = (item) => save(setDoc(ref(item.id), onTheList(item), { merge: true }));
+
+export const bought = ({ id }) => save(updateDoc(ref(id), { needed: false, boughtBy: me(), boughtAt: Date.now() }));
 
 export const remove = ({ id }) => save(deleteDoc(ref(id)));
 
@@ -131,8 +140,8 @@ export const remove = ({ id }) => save(deleteDoc(ref(id)));
 export const restore = (item) => save(setDoc(ref(item.id), fields(item)));
 
 // Undo of a tick, or of "back on the list": just that, not a note written by the other person meanwhile.
-export const putBack = ({ id, name, needed, since }) =>
-  save(setDoc(ref(id), { name, needed, since }, { merge: true }));
+export const putBack = ({ id, name, needed, since, by }) =>
+  save(setDoc(ref(id), { name, needed, since, by }, { merge: true }));
 
 export function edit(item, { name, note, dept, shop }) {
   const id = itemId(name);
@@ -157,12 +166,17 @@ export const removeShop = ({ id }) => saveShop(id, { gone: true });
 export const saveShopOrder = ({ id }, depts) => saveShop(id, { depts });
 export const saveOrder = (depts) => save(setDoc(ref(SETUP), { depts }, { merge: true }));
 
-// Many items at once: [{ id, name, shop }], with a shop only for the new ones.
+// The name of who is using this phone. `known`: they had one already.
+export const saveName = (name, known) =>
+  save(setDoc(ref(SETUP), { people: { [me()]: { name, ...(!known && { at: Date.now() }) } } }, { merge: true }));
+
+// Many items at once, on the list or, new ones, straight among those already bought: nobody has asked for them yet.
 export function addAll(list, needed) {
-  const since = needed ? Date.now() : 0;
+  const now = Date.now(); // the same for all: in the list they are then by name
   for (let i = 0; i < list.length; i += 400) {
     const batch = writeBatch(db);
-    list.slice(i, i + 400).forEach(({ id, name, shop }) => batch.set(ref(id), { name, needed, since, ...(shop && { shop }) }, { merge: true }));
+    list.slice(i, i + 400).forEach((item) =>
+      batch.set(ref(item.id), needed ? onTheList(item, now) : { name: item.name, needed, since: 0, ...(item.shop && { shop: item.shop }) }, { merge: true }));
     save(batch.commit());
   }
 }

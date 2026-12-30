@@ -1,7 +1,7 @@
 // Run with: node --test tests/*.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanName, itemId, changed, sections, search, parseLines, shopOf, newShop } from '../js/logic.js';
+import { cleanName, itemId, changed, sections, search, parseLines, shopOf, newShop, askedBy, whoIsWho } from '../js/logic.js';
 
 const item = (name, needed = false, since = 0) => ({ id: itemId(name), name, note: '', needed, since });
 const names = (list) => list.map((i) => i.name);
@@ -84,4 +84,23 @@ test('a new shop keeps its name as written, and there cannot be two alike', () =
   assert.equal(newShop(' . ', SHOPS), null);
   // dm has another name now, so its id is taken but its name is free
   assert.deepEqual(newShop('dm', [{ id: 'dm', name: 'Drogerie' }]), { id: 'dm-2', name: 'dm' });
+});
+
+test('an item is from whoever puts it on the list, unless it had just been ticked by mistake', () => {
+  const now = Date.now();
+  const minutes = (n) => now - n * 60 * 1000;
+  assert.equal(askedBy({ isNew: true }, 'me', now), 'me');
+  assert.equal(askedBy({ by: 'you', boughtAt: minutes(7 * 24 * 60) }, 'me', now), 'me');
+  assert.equal(askedBy({ by: 'you', boughtAt: minutes(61) }, 'me', now), 'me');
+  assert.equal(askedBy({ by: 'you', boughtAt: minutes(59) }, 'me', now), 'you');
+  assert.equal(askedBy({ by: 'you', boughtAt: minutes(-2) }, 'me', now), 'you', 'the clock of the other phone is two minutes ahead');
+  assert.equal(askedBy({ by: '', boughtAt: minutes(1) }, 'me', now), '', 'nobody knew before the mistake either');
+  assert.equal(askedBy({ by: '', boughtAt: 0 }, 'me', now), 'me', 'saved before the initials');
+});
+
+test('the first to give a name has the first colour, on both phones', () => {
+  assert.deepEqual(whoIsWho({}), {});
+  assert.deepEqual(whoIsWho({ b: { name: 'Èlia', at: 2 }, a: { name: 'zoe', at: 1 } }), {
+    a: { name: 'zoe', initial: 'Z', tone: 'first' }, b: { name: 'Èlia', initial: 'È', tone: 'second' }
+  });
 });

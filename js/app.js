@@ -1,6 +1,6 @@
 import { html, render, useState, useEffect, useLayoutEffect, useRef } from './vendor/preact-htm.js';
 import * as store from './store.js';
-import { cleanName, itemId, sections, search, parseLines, shopOf, shopName, newShop } from './logic.js';
+import { cleanName, itemId, sections, search, parseLines, shopOf, shopName, newShop, whoIsWho } from './logic.js';
 import { DEPTS, byDept, deptOf, guessDept, fullOrder } from './departments.js';
 import { emojiOf } from './emoji.js';
 
@@ -152,7 +152,7 @@ function Sheet({ title, onClose, children }) {
   </dialog>`;
 }
 
-function EditSheet({ item, items, shops, order, onSave, onClose, onRemove }) {
+function EditSheet({ item, items, shops, people, order, onSave, onClose, onRemove }) {
   const [error, setError] = useState('');
 
   function submit(e) {
@@ -172,7 +172,13 @@ function EditSheet({ item, items, shops, order, onSave, onClose, onRemove }) {
     onClose();
   }
 
+  const asker = people[item.by];
+  const buyer = !item.needed && people[item.boughtBy];
   return html`<${Sheet} title="Modifica voce" onClose=${onClose}>
+    ${(asker || buyer) && html`<div class="story">
+      ${asker && html`<p><${Initial} of=${asker} />Messa in lista da ${asker.name}</p>`}
+      ${buyer && html`<p><${Circle} size="20" done by=${buyer} />Comprata da ${buyer.name}</p>`}
+    </div>`}
     <form class="form" onSubmit=${submit}>
       <label>Nome <input name="name" defaultValue=${item.name} maxlength="80" autocomplete="off" /></label>
       <label>Nota <input name="note" defaultValue=${item.note} maxlength="120" autocomplete="off" placeholder="Quantità, marca…" /></label>
@@ -299,10 +305,21 @@ window.addEventListener('click', (e) => {
   onlyCloses = false;
 }, true);
 
-// An empty circle is still to buy, a filled one is already bought.
-function Row({ item, hint, onTap, onEdit, onRemove }) {
+// An empty circle is still to buy, a filled one is already bought, in the colour of who bought it.
+function Circle({ size = 24, done, by }) {
+  return html`<svg class=${`circle${done ? ' done' : ''}${by ? ` ${by.tone}` : ''}`} width=${size} height=${size} viewBox="0 0 28 28" aria-hidden="true">
+    <circle cx="14" cy="14" r="12" /><path d="M8.500 14.500l3.800 3.800 7.200-8" />
+  </svg>`;
+}
+
+// Who has put an item on the list.
+const Initial = ({ of }) => html`<span class=${`initial ${of.tone}`} aria-hidden="true">${of.initial}</span>`;
+
+function Row({ item, people, hint, onTap, onEdit, onRemove }) {
   const justAdded = item.needed && Date.now() - item.since < 3000;
   const emoji = emojiOf(item);
+  const asker = people[item.by];
+  const buyer = !item.needed && people[item.boughtBy];
 
   function slide(e) {
     const row = e.currentTarget;
@@ -322,11 +339,13 @@ function Row({ item, hint, onTap, onEdit, onRemove }) {
   return html`<li class=${'row slides' + (justAdded ? ' just-added' : '')} data-id=${item.id} onScroll=${slide} onTouchEnd=${letGo}>
     <div class="item">
       <button class="tick" role="checkbox" aria-checked=${String(!item.needed)} onClick=${() => onTap(item)}>
-        <svg class="circle" width="24" height="24" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" /><path d="M8.500 14.500l3.800 3.800 7.200-8" /></svg>
+        <${Circle} done=${!item.needed} by=${buyer} />
         <span class="words">
           <span class="name">${item.name}${emoji && html`<span class="emoji" aria-hidden="true">\u00A0${emoji}</span>`}</span>
           ${(hint || item.note) && html`<span class="note">${hint || item.note}</span>`}
+          ${(asker || buyer) && html`<span class="spoken">${asker && `, messa in lista da ${asker.name}`}${buyer && `, comprata da ${buyer.name}`}</span>`}
         </span>
+        ${asker && html`<${Initial} of=${asker} />`}
       </button>
       <button class="icon-button edit" aria-label=${'Modifica ' + item.name} onClick=${() => onEdit(item)}>${icon(ICONS.edit, 20)}</button>
     </div>
@@ -335,14 +354,14 @@ function Row({ item, hint, onTap, onEdit, onRemove }) {
 }
 
 // Shown under the text field while typing: first what Enter does, then the similar items already saved.
-function Results({ items, shops, shop, text, onAdd, onEdit, onRemove }) {
+function Results({ items, shops, shop, people, text, onAdd, onEdit, onRemove }) {
   const { exact, similar } = search(items, text);
   function hint(item) {
     const its = shopOf(item, shops);
     if (its === shop) return item.needed ? 'Già in lista' : 'Già comprato, tocca per rimettere in lista';
     return item.needed ? `Già nella lista ${its.name}` : `Già comprato, tocca per rimettere nella lista ${its.name}`;
   }
-  const row = (item) => html`<${Row} key=${item.id} item=${item} hint=${hint(item)} onTap=${onAdd} onEdit=${onEdit} onRemove=${onRemove} />`;
+  const row = (item) => html`<${Row} key=${item.id} item=${item} people=${people} hint=${hint(item)} onTap=${onAdd} onEdit=${onEdit} onRemove=${onRemove} />`;
   const others = shops.filter((s) => s !== shop);
   return html`<main>
     <ul class="list" aria-label="Risultati">
@@ -370,6 +389,22 @@ function Pasted({ list, shop, onAdd, onCancel }) {
     <button class="secondary" onClick=${() => onAdd(false)}>Salva tra i già comprati</button>
     <button class="secondary" onClick=${onCancel}>Annulla</button>
   </main>`;
+}
+
+// Asked once: without a name there is no initial.
+function YourName() {
+  function submit(e) {
+    e.preventDefault();
+    const name = cleanName(new FormData(e.target).get('name'));
+    if (itemId(name)) store.saveName(name);
+  }
+  return html`<form class="form your-name" onSubmit=${submit}>
+    <label>Come ti chiami?
+      <input name="name" maxlength="24" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" />
+    </label>
+    <p class="hint">La tua iniziale comparirà accanto alle voci che metti in lista. Il nome lo vede solo chi usa questa lista.</p>
+    <button class="primary">Salva</button>
+  </form>`;
 }
 
 // The list open on this phone: the other one has its own.
@@ -428,6 +463,7 @@ function List({ user }) {
   if (!list) return slow && html`<${Message} title="Spesa"><p>Carico la lista…</p><//>`;
 
   const { items, shops, fresh } = list;
+  const people = whoIsWho(list.people);
   const shop = shops.find((s) => s.id === shopId) ?? shops[0];
   const order = fullOrder(shop?.depts ?? list.order);
   const { toBuy, bought } = sections(items.filter((i) => shopOf(i, shops) === shop), held);
@@ -473,7 +509,7 @@ function List({ user }) {
     const its = shopOf(item, shops);
     const there = its !== shop && `nella lista ${its.name}`;
     if (item.needed) return say(`Già ${there || 'in lista'}: ${item.name}`);
-    store.need(item, item.isNew && item.shop);
+    store.need(item);
     say(`${item.isNew ? `Aggiunto ${there || `in ${DEPTS[guessDept(item.name)].name}`}` : `Di nuovo ${there || 'in lista'}`}: ${item.name}`,
       () => (item.isNew ? store.remove(item) : store.putBack(item)), there ? undefined : item.id);
   }
@@ -501,9 +537,15 @@ function List({ user }) {
   function addPasted(needed) {
     const known = new Map(items.map((i) => [i.id, i]));
     const missing = pasted.filter(({ id }) => !(needed ? known.get(id)?.needed : known.has(id)));
-    store.addAll(missing.map(({ id, name }) => (known.has(id) ? { id, name: known.get(id).name } : { id, name, shop: shop?.id })), needed);
+    store.addAll(missing.map(({ id, name }) => known.get(id) ?? { id, name, shop: shop?.id, isNew: true }), needed);
     say(`Aggiunte: ${missing.length}. Già presenti: ${pasted.length - missing.length}.`);
     setPasted(null);
+  }
+
+  function rename(e) {
+    const name = cleanName(e.target.value);
+    if (itemId(name)) store.saveName(name, Boolean(people[user.uid]));
+    else e.target.value = people[user.uid]?.name ?? '';
   }
 
   // The bar between the two parts brings the other one into view.
@@ -548,8 +590,9 @@ function List({ user }) {
     </form>
 
     ${pasted ? html`<${Pasted} list=${pasted} shop=${shop} onAdd=${addPasted} onCancel=${() => setPasted(null)} />`
-      : itemId(text) ? html`<${Results} items=${items} shops=${shops} shop=${shop} text=${text} onAdd=${add} onEdit=${edit} onRemove=${remove} />`
+      : itemId(text) ? html`<${Results} items=${items} shops=${shops} shop=${shop} people=${people} text=${text} onAdd=${add} onEdit=${edit} onRemove=${remove} />`
       : html`<main>
+          ${fresh && !people[user.uid] && html`<${YourName} />`}
           ${items.length === 0 && html`<p class="empty">${fresh
             ? 'La lista è vuota. Scrivi qui sopra la prima cosa da comprare, oppure incolla una lista copiata da Note o Promemoria: una riga, una voce.'
             : 'Non riesco a raggiungere la lista. Controlla la connessione e, se è il primo avvio, che il database Firestore esista (README, passo 3).'}</p>`}
@@ -559,7 +602,7 @@ function List({ user }) {
               <h2 class="dept">${DEPTS[group.dept].name}</h2>
               <ul class="list">
                 ${group.items.flatMap((i) => [
-                  html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} onRemove=${remove} />`,
+                  html`<${Row} key=${i.id} item=${i} people=${people} onTap=${tap} onEdit=${edit} onRemove=${remove} />`,
                   i.id === toast?.under && html`<li key="message" class="beside">${message}</li>`
                 ])}
               </ul>
@@ -568,11 +611,11 @@ function List({ user }) {
           ${bought.length > 0 && html`
             <button ref=${bar} class="bar" onClick=${jump}><span>Già comprati</span><span>${bought.length}</span></button>
             <ul class="list bought" aria-label="Già comprati">
-              ${bought.map((i) => html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} onRemove=${remove} />`)}
+              ${bought.map((i) => html`<${Row} key=${i.id} item=${i} people=${people} onTap=${tap} onEdit=${edit} onRemove=${remove} />`)}
             </ul>`}
         </main>`}
 
-    ${editing && html`<${EditSheet} key=${editing.id} item=${editing} items=${items} shops=${shops} order=${order} onSave=${saveEdit} onClose=${() => setEditingId(null)} onRemove=${remove} />`}
+    ${editing && html`<${EditSheet} key=${editing.id} item=${editing} items=${items} shops=${shops} people=${people} order=${order} onSave=${saveEdit} onClose=${() => setEditingId(null)} onRemove=${remove} />`}
     ${settings && html`<${Sheet} title="Impostazioni" onClose=${() => setSettings(false)}>
       <div>
         <h3>Negozi</h3>
@@ -589,6 +632,11 @@ function List({ user }) {
       <div>
         <h3>Account</h3>
         <p class="hint">${user.email}</p>
+      </div>
+      <div class="form">
+        <label>Il tuo nome
+          <input defaultValue=${people[user.uid]?.name ?? ''} maxlength="24" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" onChange=${rename} />
+        </label>
       </div>
       <${SignOutButton} />
     <//>`}`;
