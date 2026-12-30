@@ -322,7 +322,7 @@ function Row({ item, hint, onTap, onEdit, onRemove }) {
   return html`<li class=${'row slides' + (justAdded ? ' just-added' : '')} data-id=${item.id} onScroll=${slide} onTouchEnd=${letGo}>
     <div class="item">
       <button class="tick" role="checkbox" aria-checked=${String(!item.needed)} onClick=${() => onTap(item)}>
-        <svg class="circle" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" /><path d="M8.500 14.500l3.800 3.800 7.200-8" /></svg>
+        <svg class="circle" width="24" height="24" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" /><path d="M8.500 14.500l3.800 3.800 7.200-8" /></svg>
         <span class="words">
           <span class="name">${item.name}${emoji && html`<span class="emoji" aria-hidden="true">\u00A0${emoji}</span>`}</span>
           ${(hint || item.note) && html`<span class="note">${hint || item.note}</span>`}
@@ -347,7 +347,7 @@ function Results({ items, shops, shop, text, onAdd, onEdit, onRemove }) {
   return html`<main>
     <ul class="list" aria-label="Risultati">
       ${exact ? row(exact) : itemId(text) && html`<li class="row"><button class="tick" onClick=${() => onAdd(null)}>
-        <span class="plus">${icon(ICONS.plus, 20)}</span>
+        <span class="plus">${icon(ICONS.plus, 18)}</span>
         <span class="words">
           <span class="name">Aggiungi ${cleanName(text)}</span>
           <span class="note">${others.length > 0 && `Lista ${shop.name}, `}${DEPTS[guessDept(cleanName(text))].name}</span>
@@ -357,7 +357,7 @@ function Results({ items, shops, shop, text, onAdd, onEdit, onRemove }) {
     ${!exact && others.length > 0 && html`<p class="elsewhere">Oppure a
       ${others.map((s) => html`<button key=${s.id} type="button" onClick=${() => onAdd(null, s)}>${s.name}</button>`)}
     </p>`}
-    ${similar.length > 0 && html`<h2 class="heading">Simili, già salvati</h2>
+    ${similar.length > 0 && html`<h2 class="dept">Simili, già salvati</h2>
       <ul class="list">${similar.map(row)}</ul>`}
   </main>`;
 }
@@ -520,7 +520,7 @@ function List({ user }) {
   </div>`;
 
   return html`
-    <header>
+    <header hidden=${Boolean(itemId(text))}>
       <div class="title">
         <h1>Spesa</h1>
         <button class="icon-button" aria-label="Impostazioni" onClick=${() => setSettings(true)}>${icon(ICONS.settings)}</button>
