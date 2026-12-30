@@ -35,9 +35,13 @@ export function newShop(text, shops) {
 export const shopName = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
 // Whose request an item is: whoever puts it on the list. But ticked less than an hour before, it was ticked by
-// mistake, and it stays with whoever it was with (nobody, if it is older than these initials).
+// mistake, and it stays with whoever it was with, if with anybody: the items saved before the initials are nobody's.
 const MISTAKE = 60 * 60 * 1000;
-export const askedBy = (item, me, now) => (now - (item.boughtAt ?? 0) < MISTAKE ? item.by : me);
+export const askedBy = (item, me, now) => (now - (item.boughtAt ?? 0) < MISTAKE && item.by) || me;
+
+// Version 0.5.0 left them nobody's also when they were ticked and put back within the hour: they are of who ticked them.
+export const unsigned = (items, me) =>
+  items.filter((i) => i.needed && !i.by && i.boughtBy === me && i.since - i.boughtAt < MISTAKE);
 
 // The people by their account, with the initial and the colour: the first to give a name has the first one.
 export function whoIsWho(saved) {

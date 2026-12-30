@@ -449,6 +449,7 @@ function List({ user }) {
     const by = Math.min(above, Math.max(0, below));
     if (by) window.scrollBy({ top: by, behavior: calm.matches ? 'auto' : 'smooth' });
   }, [toast, list]);
+  useEffect(() => { if (list?.fresh) store.sign(list.items); }, [list?.fresh]);
   // The app works: from now on keep it on the phone, so that it opens without a network.
   useEffect(() => { if (list?.fresh) navigator.serviceWorker?.register('sw.js').catch(console.warn); }, [list?.fresh]);
 

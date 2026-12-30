@@ -43,7 +43,7 @@ Le parole riconosciute sono in `js/departments.js`: per aggiungerne una basta sc
 
 ## Chi scrive e chi compra
 
-A destra di ogni voce c'è l'iniziale di chi l'ha messa in lista; il pallino spuntato ha il colore di chi l'ha comprata. La matita lo dice a parole. Se una voce già comprata torna in lista, conta chi ce la rimette; se però era stata spuntata da meno di un'ora, l'app lo prende per un tocco sbagliato e l'iniziale non cambia.
+A destra di ogni voce c'è l'iniziale di chi l'ha messa in lista; il pallino spuntato ha il colore di chi l'ha comprata. La matita lo dice a parole. Se una voce già comprata torna in lista, conta chi ce la rimette; se però era stata spuntata da meno di un'ora, l'app lo prende per un tocco sbagliato e l'iniziale, se c'era, non cambia.
 
 Alla prima apertura l'app chiede a ciascuno il suo nome, che si cambia poi nelle impostazioni. Il primo che lo scrive prende l'arancione. I nomi stanno nel database, non in questo repo. Le voci salvate prima della versione 0.5.0 restano senza iniziale finché qualcuno non le tocca.
 

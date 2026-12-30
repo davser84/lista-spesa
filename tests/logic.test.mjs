@@ -1,7 +1,7 @@
 // Run with: node --test tests/*.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanName, itemId, changed, sections, search, parseLines, shopOf, newShop, askedBy, whoIsWho } from '../js/logic.js';
+import { cleanName, itemId, changed, sections, search, parseLines, shopOf, newShop, askedBy, unsigned, whoIsWho } from '../js/logic.js';
 
 const item = (name, needed = false, since = 0) => ({ id: itemId(name), name, note: '', needed, since });
 const names = (list) => list.map((i) => i.name);
@@ -94,8 +94,17 @@ test('an item is from whoever puts it on the list, unless it had just been ticke
   assert.equal(askedBy({ by: 'you', boughtAt: minutes(61) }, 'me', now), 'me');
   assert.equal(askedBy({ by: 'you', boughtAt: minutes(59) }, 'me', now), 'you');
   assert.equal(askedBy({ by: 'you', boughtAt: minutes(-2) }, 'me', now), 'you', 'the clock of the other phone is two minutes ahead');
-  assert.equal(askedBy({ by: '', boughtAt: minutes(1) }, 'me', now), '', 'nobody knew before the mistake either');
+  assert.equal(askedBy({ by: '', boughtAt: minutes(1) }, 'me', now), 'me', 'it was nobody’s: nothing to keep');
   assert.equal(askedBy({ by: '', boughtAt: 0 }, 'me', now), 'me', 'saved before the initials');
+});
+
+test('what version 0.5.0 left without an initial is of who had ticked it', () => {
+  const hour = 60 * 60 * 1000;
+  const left = { id: 'latte', needed: true, by: '', boughtBy: 'me', boughtAt: 1000, since: 1000 + hour / 60 };
+  assert.deepEqual(unsigned([left], 'me'), [left]);
+  for (const other of [{ by: 'you' }, { boughtBy: 'you' }, { boughtBy: '', boughtAt: 0 }, { needed: false }, { since: 1000 + 2 * hour }]) {
+    assert.deepEqual(unsigned([{ ...left, ...other }], 'me'), [], JSON.stringify(other));
+  }
 });
 
 test('the first to give a name has the first colour, on both phones', () => {

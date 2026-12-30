@@ -8,7 +8,7 @@ import {
   disableNetwork, enableNetwork, waitForPendingWrites, terminate, clearIndexedDbPersistence
 } from './vendor/firebase.js';
 import { firebaseConfig } from './firebase-config.js';
-import { itemId, changed, askedBy } from './logic.js';
+import { itemId, changed, askedBy, unsigned } from './logic.js';
 
 export const configured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
@@ -131,6 +131,8 @@ function onTheList({ name, shop, isNew, ...item }, now = Date.now()) {
 
 // Puts an item on the list. If the other person has just deleted it, it is created again.
 export const need = (item) => save(setDoc(ref(item.id), onTheList(item), { merge: true }));
+
+export const sign = (items) => unsigned(items, me()).forEach(({ id }) => save(updateDoc(ref(id), { by: me() })));
 
 export const bought = ({ id }) => save(updateDoc(ref(id), { needed: false, boughtBy: me(), boughtAt: Date.now() }));
 
