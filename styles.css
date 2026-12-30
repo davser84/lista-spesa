@@ -59,7 +59,7 @@ button { border: 0; background: none; padding: 0; cursor: pointer; }
 .icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Where iOS runs the page under the status bar, nothing scrolls behind the clock. */
-body::before { content: ""; position: fixed; z-index: 3; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--paper); }
+body::before { content: ""; position: fixed; z-index: 4; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--paper); }
 
 #app { max-width: 640px; min-height: 100dvh; margin: 0 auto; padding-bottom: var(--keyboard); display: flex; flex-direction: column; }
 
@@ -82,7 +82,7 @@ h1 { font-size: 34px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.
 
 .icon-button { flex: none; width: 48px; height: 48px; display: grid; place-items: center; color: var(--muted); }
 
-.field { position: sticky; top: env(safe-area-inset-top); z-index: 3; display: flex; padding: 6px 16px 8px; background: var(--paper); }
+.field { position: sticky; top: env(safe-area-inset-top); z-index: 4; display: flex; padding: 6px 16px 8px; background: var(--paper); }
 .field input {
   flex: 1; min-width: 0; height: var(--field); padding: 0 16px;
   font-size: 19px; background: var(--belt); border: 2px solid transparent; border-radius: 12px; outline: 0;
@@ -100,7 +100,7 @@ section { display: flex; flex-direction: column; gap: 10px; }
 .list { list-style: none; }
 .row, .item { display: flex; align-items: stretch; }
 .row { -webkit-user-select: none; user-select: none; }
-.row + .row { box-shadow: inset 0 1px 0 var(--line); }
+.row + .row, .beside + .row { box-shadow: inset 0 1px 0 var(--line); }
 .item { flex: 1; min-width: 0; }
 .delete { display: none; }
 
@@ -170,6 +170,11 @@ section { display: flex; flex-direction: column; gap: 10px; }
 .toast span { padding: 10px 0; overflow-wrap: anywhere; }
 .toast button { flex: none; height: 52px; padding: 0 16px; margin-right: -16px; font-weight: 700; color: var(--lemon); }
 @media (prefers-color-scheme: dark) { .toast button { color: var(--paper); text-decoration: underline; } }
+/* The message about an item just added is part of the list, right under the item: with the keyboard open, on an iPhone
+   what is fixed to the screen slides together with the page and would end up over the item. */
+.beside { position: relative; z-index: 3; height: 0; }
+.beside .toast { position: absolute; top: 6px; bottom: auto; box-shadow: 0 0 0 6px var(--paper); }
+.corner { position: fixed; top: 0; left: 0; }
 
 /* ---------- forms and other screens ---------- */
 

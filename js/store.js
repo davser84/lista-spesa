@@ -34,7 +34,11 @@ export function start(onUser) {
   // Opened from the Home Screen, the app keeps a copy of the list on the phone: it opens without a
   // network, and changes made then are sent later. A plain browser tab leaves no copy behind.
   const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  // `useFetchStreams: false`: Firebase then receives changes in the older way. In the newer one, Safari 26.4 to 27.2 holds
+  // back the end of what has arrived until something else does, and the other person's changes show up late, even by
+  // half a minute (firebase-js-sdk, issue 9789).
   db = initializeFirestore(app, {
+    useFetchStreams: false,
     localCache: installed
       ? persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: true }) })
       : memoryLocalCache()

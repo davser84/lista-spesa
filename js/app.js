@@ -9,12 +9,23 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // How much of the page the keyboard covers. iOS lays it over the page, so what is fixed to the bottom of the
 // screen would end up behind it: styles.css lifts it by this much.
 const view = window.visualViewport;
+const seenHeight = () => (view.height > 0 ? view.height : window.innerHeight); // iOS may lose count when the app comes back
 function measureKeyboard() {
-  const covered = Math.max(window.innerHeight, document.documentElement.clientHeight) - view.height - view.offsetTop;
+  const covered = Math.max(window.innerHeight, document.documentElement.clientHeight) - seenHeight() - view.offsetTop;
   document.documentElement.style.setProperty('--keyboard', `${Math.max(0, Math.round(covered))}px`);
 }
 view.addEventListener('resize', measureKeyboard);
 view.addEventListener('scroll', measureKeyboard);
+
+// What can be seen of the page, in the terms of getBoundingClientRect. With the keyboard open the page slides under
+// the screen, and what is fixed goes with it: `corner`, fixed at the top, is then away from 0 where the
+// measures start from the screen, as on iOS, and stays at 0 where they start from the page.
+const corner = document.body.appendChild(document.createElement('div'));
+corner.className = 'corner';
+function seen() {
+  const top = corner.getBoundingClientRect().top ? 0 : view.offsetTop;
+  return { top, bottom: top + seenHeight() };
+}
 
 const icon = (d, size = 24) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"><path d=${d} /></svg>`;
 const ICONS = {
@@ -379,7 +390,7 @@ function List({ user }) {
   const [toast, setToast] = useState(null);
   const toastTimer = useRef();
   const toastBox = useRef();
-  const brought = useRef(); // the last message whose item has been brought into view
+  const brought = useRef(); // the last message that has been brought into view with its item
   const field = useRef();
   const bar = useRef();
 
@@ -389,15 +400,18 @@ function List({ user }) {
   const slow = useLasting(!list, 1000);
 
   useEffect(() => store.watchList(setList, setProblem, (e) => say(`Modifica non salvata (${e.code})`)), []);
-  // An item just added must be seen: neither under the message nor out of the screen.
+  // An item just added comes into view together with its message, which is right under it.
   useEffect(() => {
-    const row = toast?.addedId && brought.current !== toast && document.querySelector(`[aria-label="Da comprare"] [data-id="${toast.addedId}"]`);
-    if (!row) return;
+    const row = toastBox.current?.closest('.beside')?.previousElementSibling;
+    if (!row || brought.current === toast) return;
     brought.current = toast;
-    const { top, bottom } = row.getBoundingClientRect();
-    const above = field.current.form.getBoundingClientRect().bottom + 34; // 34: the name of the department
-    const below = toastBox.current.getBoundingClientRect().top - 8;
-    const by = bottom > below ? bottom - below : top < above ? top - above : 0;
+    const screen = seen();
+    const ceiling = screen.top + field.current.form.offsetHeight + 28; // 28: the name of the department
+    const yellow = bar.current ? bar.current.offsetHeight + parseFloat(getComputedStyle(bar.current).bottom) : 0;
+    const floor = screen.bottom - yellow - 8;
+    const above = row.getBoundingClientRect().top - ceiling;
+    const below = toastBox.current.getBoundingClientRect().bottom - floor;
+    const by = Math.min(above, Math.max(0, below));
     if (by) window.scrollBy({ top: by, behavior: calm.matches ? 'auto' : 'smooth' });
   }, [toast, list]);
   // The app works: from now on keep it on the phone, so that it opens without a network.
@@ -427,10 +441,11 @@ function List({ user }) {
     setShopId(id);
   }
 
-  // `addedId`: the item just added from the text field, to be brought into view.
-  function say(message, undo, addedId) {
+  // `under`: the item just added to this list, for a message about it.
+  function say(message, undo, under) {
     clearTimeout(toastTimer.current);
-    setToast({ message, undo, addedId });
+    measureKeyboard();
+    setToast({ message, undo, under });
     toastTimer.current = setTimeout(setToast, undo ? 6000 : 3000, null);
   }
 
@@ -460,7 +475,7 @@ function List({ user }) {
     if (item.needed) return say(`Già ${there || 'in lista'}: ${item.name}`);
     store.need(item, item.isNew && item.shop);
     say(`${item.isNew ? `Aggiunto ${there || `in ${DEPTS[guessDept(item.name)].name}`}` : `Di nuovo ${there || 'in lista'}`}: ${item.name}`,
-      () => (item.isNew ? store.remove(item) : store.putBack(item)), item.id);
+      () => (item.isNew ? store.remove(item) : store.putBack(item)), there ? undefined : item.id);
   }
 
   function saveEdit(item, fields) {
@@ -499,6 +514,10 @@ function List({ user }) {
   }
 
   const status = offline ? 'Offline' : sending ? 'Invio…' : fresh ? 'Sincronizzata' : 'Aggiorno…';
+  const message = toast && html`<div ref=${toastBox} class="toast" role="status" onMouseDown=${(e) => e.preventDefault()}>
+    <span>${toast.message}</span>
+    ${toast.undo && html`<button type="button" onClick=${() => { toast.undo(); setToast(null); }}>Annulla</button>`}
+  </div>`;
 
   return html`
     <header>
@@ -525,10 +544,7 @@ function List({ user }) {
         autocomplete="off" autocapitalize="sentences" enterkeyhint="done" />
       ${text && html`<button type="button" class="icon-button" aria-label="Cancella il testo"
         onClick=${() => { setText(''); field.current.focus(); }}>${icon(ICONS.close, 20)}</button>`}
-      ${toast && html`<div ref=${toastBox} class="toast" role="status" onMouseDown=${(e) => e.preventDefault()}>
-        <span>${toast.message}</span>
-        ${toast.undo && html`<button type="button" onClick=${() => { toast.undo(); setToast(null); }}>Annulla</button>`}
-      </div>`}
+      ${!toast?.under && message}
     </form>
 
     ${pasted ? html`<${Pasted} list=${pasted} shop=${shop} onAdd=${addPasted} onCancel=${() => setPasted(null)} />`
@@ -542,7 +558,10 @@ function List({ user }) {
             ${byDept(toBuy, order).map((group) => html`<div key=${group.dept}>
               <h2 class="dept">${DEPTS[group.dept].name}</h2>
               <ul class="list">
-                ${group.items.map((i) => html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} onRemove=${remove} />`)}
+                ${group.items.flatMap((i) => [
+                  html`<${Row} key=${i.id} item=${i} onTap=${tap} onEdit=${edit} onRemove=${remove} />`,
+                  i.id === toast?.under && html`<li key="message" class="beside">${message}</li>`
+                ])}
               </ul>
             </div>`)}
           </section>
