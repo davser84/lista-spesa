@@ -18,12 +18,11 @@ view.addEventListener('resize', measureKeyboard);
 view.addEventListener('scroll', measureKeyboard);
 
 // What can be seen of the page, in the terms of getBoundingClientRect. With the keyboard open the page slides under
-// the screen, and what is fixed goes with it: `corner`, fixed at the top, is then away from 0 where the
+// the screen, and what is fixed goes with it: #edge, fixed at the top, is then away from 0 where the
 // measures start from the screen, as on iOS, and stays at 0 where they start from the page.
-const corner = document.body.appendChild(document.createElement('div'));
-corner.className = 'corner';
+const edge = document.getElementById('edge');
 function seen() {
-  const top = corner.getBoundingClientRect().top ? 0 : view.offsetTop;
+  const top = edge.getBoundingClientRect().top ? 0 : view.offsetTop;
   return { top, bottom: top + seenHeight() };
 }
 

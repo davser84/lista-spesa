@@ -71,14 +71,17 @@ button { border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Where iOS runs the page under the status bar, nothing scrolls behind the clock. */
-body::before { content: ""; position: fixed; z-index: 4; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--paper); }
+/* A strip at the top in the colour of the page. Since iOS 26, an installed app is blurred below the status bar unless
+   something fixed, as wide as the screen and more than 10px high is there, in one colour (WebKit's
+   LocalFrameView::fixedContainerEdges, which looks 4px below the top and does not see a ::before). And where iOS runs
+   the page under the status bar, the rows must not show through. */
+#edge { position: fixed; z-index: 4; inset: 0 0 auto; height: max(12px, env(safe-area-inset-top)); background: var(--paper); pointer-events: none; }
 
 #app { max-width: 640px; min-height: 100dvh; margin: 0 auto; padding-top: env(safe-area-inset-top); padding-bottom: var(--keyboard); display: flex; flex-direction: column; }
 
 /* ---------- top ---------- */
 
-header { padding: 4px 16px; } /* away while something is being typed: the similar items need the room */
+header { padding: 4px 16px 2px; } /* away while something is being typed: the similar items need the room */
 .title { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
 h1 { font-size: var(--title); font-weight: 750; letter-spacing: -0.02em; line-height: 1.15; }
 .status { display: flex; justify-content: space-between; font-size: var(--small); color: var(--muted); }
@@ -97,7 +100,8 @@ h1 { font-size: var(--title); font-weight: 750; letter-spacing: -0.02em; line-he
 
 .icon-button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); }
 
-.field { position: sticky; top: env(safe-area-inset-top); z-index: 4; display: flex; padding: 4px 16px 8px; background: var(--paper); }
+/* Stuck at the top, it takes the place of #edge: 4px below the top there must be its own colour, not the input. */
+.field { position: sticky; top: env(safe-area-inset-top); z-index: 4; display: flex; padding: 6px 16px 8px; background: var(--paper); }
 .field input {
   flex: 1; min-width: 0; height: var(--field); padding: 0 14px;
   font-size: var(--name); background: var(--belt); border: 2px solid transparent; border-radius: 12px; outline: 0;
@@ -160,7 +164,7 @@ section { display: flex; flex-direction: column; gap: 8px; }
    until its place in the list is reached, and under the text field after that. */
 .bar {
   position: sticky; z-index: 2;
-  top: calc(var(--field) + 16px + env(safe-area-inset-top));
+  top: calc(var(--field) + 18px + env(safe-area-inset-top));
   bottom: var(--gap-bottom);
   height: var(--bar); margin: 14px 10px; padding: 8px 16px 0;
   display: flex; align-items: center; justify-content: space-between;
@@ -169,7 +173,7 @@ section { display: flex; flex-direction: column; gap: 8px; }
   border-radius: 4px;
   box-shadow: 0 3px 0 var(--lemon-edge), 0 10px 16px -6px var(--shade);
 }
-.bought { flex: 1; margin-top: calc(-14px - var(--bar) / 2); padding: calc(14px + var(--bar) / 2) 0 calc(var(--gap-bottom) + 24px); background: var(--belt); scroll-margin-top: calc(var(--field) + 22px + env(safe-area-inset-top)); }
+.bought { flex: 1; margin-top: calc(-14px - var(--bar) / 2); padding: calc(14px + var(--bar) / 2) 0 calc(var(--gap-bottom) + 24px); background: var(--belt); scroll-margin-top: calc(var(--field) + 24px + env(safe-area-inset-top)); }
 .bought .tick { min-height: 44px; }
 .bought .name { font-size: 16px; font-weight: 400; }
 
@@ -194,7 +198,6 @@ section { display: flex; flex-direction: column; gap: 8px; }
    what is fixed to the screen slides together with the page and would end up over the item. */
 .beside { position: relative; z-index: 3; height: 0; }
 .beside .toast { position: absolute; top: 6px; bottom: auto; box-shadow: 0 0 0 6px var(--paper); }
-.corner { position: fixed; top: 0; left: 0; }
 
 /* ---------- forms and other screens ---------- */
 
